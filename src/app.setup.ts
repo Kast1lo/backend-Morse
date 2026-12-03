@@ -5,6 +5,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 import { LiveIoAdapter } from './core/realtime/live-io.adapter';
+import { REDIS } from './core/redis/redis.constants';
 import {
   NodeEnv,
   type EnvironmentVariables,
@@ -47,7 +48,8 @@ export function configureApp(
   app.enableCsrfProtection({ trustedOrigins: origins });
 
   // Live typing over WebSocket: only from the frontend's origin, small frames, messages in order.
-  app.useWebSocketAdapter(new LiveIoAdapter(app, origins));
+  // Shared through Redis, so several servers act as one.
+  app.useWebSocketAdapter(new LiveIoAdapter(app, origins, app.get(REDIS)));
 
   // Small bodies by default: large uploads will get their own endpoint (tus).
   const limit = config.get('BODY_LIMIT', { infer: true });

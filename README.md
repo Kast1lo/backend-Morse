@@ -106,6 +106,22 @@ their own line in a conversation; edits are sent in small batches as they are ty
 | `typed { conv, author, seq, ops, cursor }` | Someone's line changed (`ops`: `{ at, insert }` / `{ at, delete }`, UTF-16 positions) |
 | `committed { conv, author, id, text, at, seq }` | A line was finished: its author stopped typing for `LIVE_COMMIT_IDLE_MS` (10 s) |
 | `presence { conv, user, here }` | Someone opened or left the conversation (unless they hide their online status) |
+| `removed { conv }` | You are no longer in it: you left, were removed, or the room was deleted |
+
+### Staying in sync
+
+- Each line's `seq` grows by exactly 1 per accepted batch and per commit. A client that sees a gap
+  for an author sends `join` again: it is idempotent and returns a fresh snapshot without telling
+  anyone. After a reconnect the client simply joins its open conversations again.
+- A batch whose acknowledgement was lost is resent with the same `seq`; if it had landed, the
+  answer is `out_of_sync` with the line at that `seq`, so nothing is applied twice.
+- A dropped connection counts as "left" only if the person is not back within
+  `LIVE_PRESENCE_GRACE_MS` (5 s), on any device or server.
+- Heartbeat every 15 s, 10 s to answer. A client that falls behind by more than
+  `LIVE_MAX_BUFFERED_BYTES` (1 MB) is disconnected instead of being buffered for; it reconnects and resyncs.
+- Several servers act as one through the Socket.IO Redis adapter: typing, commits, presence,
+  removals and sign-outs reach sockets on every server. All live state is in Redis, so losing a
+  server loses nothing. `LIVE_MAX_SOCKETS_PER_USER` is counted per server.
 
 Phrases are never stored: a committed phrase stays in Redis for `LIVE_PHRASE_TTL_MS` (30 s), for
 people who reconnect, and is then gone. Nothing typed reaches the database or the logs, and Redis

@@ -1,4 +1,4 @@
-import { isTrustedOrigin } from './live-io.adapter';
+import { isTrustedOrigin, liveChannelKey } from './live-io.adapter';
 
 describe('isTrustedOrigin', () => {
   const trusted = ['http://localhost:4400'];
@@ -20,5 +20,13 @@ describe('isTrustedOrigin', () => {
     ],
   ])('refuses %s', (_name, origin) => {
     expect(isTrustedOrigin(origin, trusted)).toBe(false);
+  });
+});
+
+describe('liveChannelKey', () => {
+  it('differs per Redis database, since pub/sub channels ignore it', () => {
+    expect(liveChannelKey(0)).toBe('morse:live:0');
+    expect(liveChannelKey(1)).toBe('morse:live:1');
+    expect(liveChannelKey(undefined)).toBe(liveChannelKey(0));
   });
 });

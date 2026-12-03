@@ -30,6 +30,7 @@ import type { PublicUser } from '../users/interfaces/user.interface';
 import { applyOps, isBoundary } from './live-line';
 import { LiveStateService } from './live-state.service';
 import { LiveEvent, parseConv, parseType } from './live.protocol';
+import { isBackedUp } from './backpressure';
 import { TokenBucket } from './token-bucket';
 import type {
   ErrorCode,
@@ -39,6 +40,7 @@ import type {
 import type {
   LiveSocket,
   LiveSocketData,
+  ServerSideEvents,
 } from './interfaces/live-socket.interface';
 
 export const LIVE_PATH = '/api/live';
@@ -47,6 +49,9 @@ export const LIVE_PATH = '/api/live';
 const MAX_JOINED = 50;
 /** Invalid or refused messages before a socket is cut off. */
 const MAX_STRIKES = 20;
+
+/** Server-to-server message (through Redis): take these sockets out of a conversation. */
+const EVICT = 'live:evict';
 
 const roomOf = (conv: string) => `conv:${conv}`;
 const userRoom = (user: string) => `user:${user}`;
@@ -75,7 +80,10 @@ export class LiveGateway
   @WebSocketServer() private readonly server!: Server;
 
   private readonly logger = new Logger(LiveGateway.name);
+  /** Per server: with several servers a user may hold this many on each. */
   private readonly socketsPerUser = new Map<string, number>();
+  /** Dropped connections waiting out the presence grace: `${conv} ${user}` → timer. */
+  private readonly departures = new Map<string, NodeJS.Timeout>();
   private readonly timers: NodeJS.Timeout[] = [];
   private readonly subscriptions: Subscription[] = [];
   private sweeping = false;
@@ -86,6 +94,8 @@ export class LiveGateway
   private readonly sweepMs: number;
   private readonly recheckMs: number;
   private readonly maxSocketsPerUser: number;
+  private readonly presenceGraceMs: number;
+  private readonly maxBufferedBytes: number;
 
   constructor(
     private readonly wsAuth: WsAuthenticator,
@@ -101,6 +111,12 @@ export class LiveGateway
     this.sweepMs = config.get('LIVE_SWEEP_MS', { infer: true });
     this.recheckMs = config.get('LIVE_AUTH_RECHECK_MS', { infer: true });
     this.maxSocketsPerUser = config.get('LIVE_MAX_SOCKETS_PER_USER', {
+      infer: true,
+    });
+    this.presenceGraceMs = config.get('LIVE_PRESENCE_GRACE_MS', {
+      infer: true,
+    });
+    this.maxBufferedBytes = config.get('LIVE_MAX_BUFFERED_BYTES', {
       infer: true,
     });
   }
@@ -158,9 +174,11 @@ export class LiveGateway
     const data = socket.data as LiveSocketData;
     await socket.join(userRoom(data.user.id));
     if (data.sessionId) await socket.join(sessionRoom(data.sessionId));
-    // Still in its rooms here, unlike in handleDisconnect: tell the others who left.
+    // Still in its rooms here, unlike in handleDisconnect. Others are told only if the
+    // person is not back (on any device, any server) within the presence grace.
     socket.on('disconnecting', () => {
-      for (const conv of data.convs) void this.announceLeft(socket, conv);
+      if (!data.showOnline) return;
+      for (const conv of data.convs) this.scheduleDeparture(conv, data.user.id);
     });
   }
 
@@ -200,7 +218,10 @@ export class LiveGateway
     }
 
     const room = roomOf(conv);
-    const alreadyHere = await this.userIsHere(room, data.user.id);
+    // Back within the presence grace: for the others they never left.
+    const returning = this.cancelDeparture(conv, data.user.id);
+    const alreadyHere =
+      returning || (await this.userIsHere(room, data.user.id));
     await socket.join(room);
     data.convs.add(conv);
     if (!alreadyHere && data.showOnline) {
@@ -314,17 +335,27 @@ export class LiveGateway
       }),
       // Left or removed from a room: their sockets stop receiving it at once.
       this.conversationEvents.memberRemoved$.subscribe(({ conv, userId }) => {
-        void this.evict(conv, userRoom(userId));
+        this.evictEverywhere(conv, userRoom(userId));
       }),
       // Room deleted: everyone is out.
       this.conversationEvents.closed$.subscribe(({ conv }) => {
-        void this.evict(conv, roomOf(conv));
+        this.evictEverywhere(conv, roomOf(conv));
       }),
+    );
+    // The same, asked by another server (the change happened there).
+    (this.server as unknown as ServerSideEvents).on(
+      EVICT,
+      (conv: unknown, selector: unknown) => {
+        if (typeof conv === 'string' && typeof selector === 'string')
+          void this.evict(conv, selector);
+      },
     );
   }
 
   onModuleDestroy() {
     for (const timer of this.timers) clearInterval(timer);
+    for (const timer of this.departures.values()) clearTimeout(timer);
+    this.departures.clear();
     for (const subscription of this.subscriptions) subscription.unsubscribe();
   }
 
@@ -343,6 +374,7 @@ export class LiveGateway
           .to(roomOf(conv))
           .emit(LiveEvent.Committed, { conv, ...phrase, seq });
       }
+      this.dropSlowSockets();
     } catch (error) {
       // Never log what was typed: the error is about Redis, not the text.
       this.logger.warn({ err: error }, 'Committing idle lines failed');
@@ -376,11 +408,37 @@ export class LiveGateway
     }
   }
 
-  /** Takes the sockets in `selector` out of the conversation and tells them so. */
+  /**
+   * A client that cannot take what is sent to it fast enough is disconnected before the server
+   * buffers megabytes for it. Nothing is lost: it reconnects and joins again for a snapshot.
+   */
+  private dropSlowSockets() {
+    for (const socket of this.server.sockets.sockets.values()) {
+      if (isBackedUp(socket.conn, this.maxBufferedBytes)) {
+        this.logger.warn(
+          { user: (socket as LiveSocket).data.user?.id },
+          'Disconnected a live socket that could not keep up',
+        );
+        socket.disconnect(true);
+      }
+    }
+  }
+
+  /** Evicts on this server now, and on every other server through Redis. */
+  private evictEverywhere(conv: string, selector: string) {
+    void this.evict(conv, selector);
+    try {
+      this.server.serverSideEmit(EVICT, conv, selector);
+    } catch (error) {
+      this.logger.warn({ err: error }, 'Telling other servers to evict failed');
+    }
+  }
+
+  /** Takes this server's sockets in `selector` out of the conversation and tells them so. */
   private async evict(conv: string, selector: string): Promise<void> {
     const room = roomOf(conv);
     try {
-      const sockets = await this.server.in(selector).fetchSockets();
+      const sockets = await this.server.local.in(selector).fetchSockets();
       for (const remote of sockets) {
         const socket = this.server.sockets.sockets.get(remote.id) as
           LiveSocket | undefined;
@@ -434,6 +492,41 @@ export class LiveGateway
       .filter((d) => d.showOnline)
       .map((d) => d.user.id);
     return [...new Set(users)];
+  }
+
+  private departureKey = (conv: string, user: string) => `${conv} ${user}`;
+
+  /** Says "left" after the presence grace, unless the person has the conversation open again. */
+  private scheduleDeparture(conv: string, user: string) {
+    const key = this.departureKey(conv, user);
+    clearTimeout(this.departures.get(key));
+    const timer = setTimeout(() => {
+      this.departures.delete(key);
+      void this.announceIfGone(conv, user);
+    }, this.presenceGraceMs);
+    timer.unref();
+    this.departures.set(key, timer);
+  }
+
+  private cancelDeparture(conv: string, user: string): boolean {
+    const key = this.departureKey(conv, user);
+    const timer = this.departures.get(key);
+    if (!timer) return false;
+    clearTimeout(timer);
+    this.departures.delete(key);
+    return true;
+  }
+
+  private async announceIfGone(conv: string, user: string) {
+    const room = roomOf(conv);
+    try {
+      if (await this.userIsHere(room, user)) return;
+      this.server
+        .to(room)
+        .emit(LiveEvent.Presence, { conv, user, here: false });
+    } catch (error) {
+      this.logger.warn({ err: error }, 'Announcing a departure failed');
+    }
   }
 
   private async announceLeft(socket: LiveSocket, conv: string) {

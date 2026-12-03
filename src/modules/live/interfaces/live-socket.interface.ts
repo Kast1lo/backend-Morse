@@ -17,3 +17,8 @@ export interface LiveSocketData {
 }
 
 export type LiveSocket = Socket & { data: Partial<LiveSocketData> };
+
+/** socket.io types only 'connection' listeners on the server; serverSideEmit events arrive here too. */
+export interface ServerSideEvents {
+  on(event: string, listener: (...args: unknown[]) => void): unknown;
+}

@@ -228,6 +228,27 @@ export class EnvironmentVariables {
   @Max(100)
   LIVE_MAX_SOCKETS_PER_USER = 10;
 
+  /**
+   * After a connection drops, others are told the person left only if they are not back
+   * within this time: a flaky mobile network does not make them blink in and out.
+   */
+  @Transform(toInt)
+  @IsInt()
+  @Min(0)
+  @Max(120_000)
+  LIVE_PRESENCE_GRACE_MS = 5_000;
+
+  /**
+   * Bytes waiting to be sent to one socket before it is disconnected: a client on a network
+   * too slow to keep up would otherwise make the server buffer without end. It reconnects
+   * and catches up from a fresh snapshot.
+   */
+  @Transform(toInt)
+  @IsInt()
+  @Min(16_384)
+  @Max(64 * 1024 * 1024)
+  LIVE_MAX_BUFFERED_BYTES = 1_048_576;
+
   // --- Rooms ---
 
   /** Monthly price of a separately paid extra room, in roubles (docs/rooms-spec.md §4 B). */

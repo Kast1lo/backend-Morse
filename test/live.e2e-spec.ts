@@ -444,7 +444,7 @@ describe('Live typing (e2e)', () => {
       await ask(tab2, 'join', { conv });
       const events = collect(sa, 'presence');
       sb.close();
-      await sleep(200);
+      await sleep(400); // past the presence grace (200 ms in tests)
       expect(events).toEqual([]);
     });
 

@@ -19,6 +19,18 @@ import type {
  *   committed { conv, author, id, text, at, seq }  a line was finished (10 s without typing)
  *   presence  { conv, user, here }                  someone opened or left the conversation
  *   removed   { conv }                              you are no longer in it (left, removed, deleted)
+ *
+ * Staying in sync (bad networks, reconnects, several servers):
+ * - Every line has a seq that grows by exactly 1 with each accepted batch and with its commit.
+ *   A client that sees a typed/committed seq other than last + 1 for an author has missed
+ *   something and sends `join` again: join is idempotent and answers with a fresh snapshot
+ *   (lines, phrases, who is here) without telling anyone.
+ * - After reconnecting, the client joins its open conversations again. Everything that
+ *   matters lives in Redis, so the snapshot is complete, on whichever server it lands.
+ * - A batch whose ack never came (the connection dropped) is sent again with the same seq.
+ *   If it had been applied, the answer is out_of_sync with the line at that seq: the client
+ *   compares texts and goes on. The author's own unsent text is rebased on the returned line.
+ * - A dropped connection is "left" for the others only after LIVE_PRESENCE_GRACE_MS.
  */
 export const LiveEvent = {
   Join: 'join',

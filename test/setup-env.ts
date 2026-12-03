@@ -27,6 +27,8 @@ process.env.S3_BUCKET = process.env.S3_TEST_BUCKET ?? 'morse-test';
 // Auth limits high enough for the suites; tests of the limits themselves lower them.
 process.env.AUTH_THROTTLE_LIMIT = '1000';
 process.env.UPLOAD_THROTTLE_LIMIT = '1000';
+// Short presence grace so the suites wait less; its own tests set what they need.
+process.env.LIVE_PRESENCE_GRACE_MS = '200';
 process.env.NODE_ENV = 'test';
 process.env.LOG_LEVEL = 'silent';
 process.env.CORS_ORIGINS = 'http://localhost:4400';
