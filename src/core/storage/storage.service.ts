@@ -16,12 +16,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { NodeEnv, type EnvironmentVariables } from '../config/env.validation';
-
-export interface StoredObject {
-  body: Readable;
-  contentType: string | undefined;
-  contentLength: number | undefined;
-}
+import type { StoredObject } from './interfaces/stored-object.interface';
 
 /**
  * Private object storage over the S3 API: RustFS locally, Selectel S3 in production.

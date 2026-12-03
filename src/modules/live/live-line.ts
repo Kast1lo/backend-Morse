@@ -1,4 +1,4 @@
-/**
+import type { ApplyResult, Op } from './interfaces/live-line.interface'; /**
  * One person's line in a conversation and the edits to it. Pure functions: no network, no storage.
  *
  * Positions count UTF-16 code units, like JavaScript strings in the browser and here, so the
@@ -7,17 +7,6 @@
 
 /** Longest line a person can type before it is committed. */
 export const MAX_LINE_LENGTH = 4000;
-
-export type Op =
-  { at: number; insert: string } | { at: number; delete: number };
-
-export type ApplyResult =
-  | { ok: true; text: string }
-  | {
-      ok: false;
-      reason:
-        'out_of_range' | 'splits_character' | 'too_long' | 'forbidden_text';
-    };
 
 /**
  * Characters that may not be typed:

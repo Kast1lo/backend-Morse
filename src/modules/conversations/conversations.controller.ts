@@ -11,7 +11,7 @@ import { CurrentUser } from '@nestjs/authentication';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { isUUID } from 'class-validator';
-import type { PublicUser } from '../users/user.types';
+import type { PublicUser } from '../users/interfaces/user.interface';
 import { ConversationsService } from './conversations.service';
 import { OpenDirectDto } from './dto/open-direct.dto';
 

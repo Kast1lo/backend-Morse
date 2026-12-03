@@ -227,6 +227,15 @@ export class EnvironmentVariables {
   @Min(1)
   @Max(100)
   LIVE_MAX_SOCKETS_PER_USER = 10;
+
+  // --- Rooms ---
+
+  /** Monthly price of a separately paid extra room, in roubles (docs/rooms-spec.md §4 B). */
+  @Transform(toInt)
+  @IsInt()
+  @Min(0)
+  @Max(1_000_000)
+  ROOM_EXTRA_PRICE_RUB = 199;
 }
 
 export function validateEnv(

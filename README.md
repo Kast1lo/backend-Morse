@@ -71,9 +71,24 @@ prisma/            database schema and migrations
 | `GET /api/conversations` | My conversations, with members' public profiles |
 | `POST /api/conversations/direct` | Open the direct conversation with `{ username }` (201 new, 200 existing) |
 | `GET /api/conversations/:id` | One of my conversations (404 for anyone else's) |
+| `POST /api/rooms` · `GET /api/rooms` | Create a group room / my rooms (owned or joined) |
+| `GET · PATCH · DELETE /api/rooms/:id` | View (members, limit and why), rename and delete (owner) |
+| `POST /api/rooms/:id/invites` · `GET /api/rooms/invites` | Invite by username (owner, admins) / my pending invites |
+| `POST /api/rooms/invites/:id/accept` · `/decline` | Accept (atomic seat check) or decline |
+| `POST /api/rooms/:id/join` · `/leave` | Owner rejoins / anyone leaves |
+| `DELETE /api/rooms/:id/members/:userId` · `PUT …/role` | Remove a member / make admin (owner) |
+| `POST · DELETE /api/rooms/:id/support`, `POST …/support-request` | Pro support of a room (§4 A) |
+| `POST · DELETE /api/rooms/:id/ownership-offer`, `POST …/accept` | Ownership transfer with confirmation |
 | `/api/docs` | Swagger UI (not served in production) |
 
 Every route requires a signed-in user unless it is marked `@Public()`.
+
+## Rooms and Pro (`src/modules/rooms`)
+
+The business rules are in [docs/rooms-spec.md](docs/rooms-spec.md): Free rooms hold 6 people, Pro
+rooms 11 (owner's primary room, a supporting Pro member, or a separately paid room), with 7 days
+of grace when Pro is lost and nobody ever removed automatically. The limit is computed by one
+pure function (`room-limit.ts`); joins and Pro changes run under a row lock on the room.
 
 ## Live typing (`src/modules/live`)
 

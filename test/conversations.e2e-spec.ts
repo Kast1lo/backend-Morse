@@ -36,6 +36,7 @@ describe('Conversations (e2e)', () => {
     expect(conv).toEqual({
       id: expect.any(String),
       kind: 'DIRECT',
+      title: null,
       createdAt: expect.any(String),
       members: [
         expect.objectContaining({

@@ -21,6 +21,20 @@ model User {
   sessions     Session[]
   memberships  ConversationMember[]
 
+  // --- Pro (see docs/rooms-spec.md) ---
+  /// Pro is active while this is in the future. Set by billing only, never by the client.
+  proUntil      DateTime?      @map("pro_until") @db.Timestamptz(3)
+  /// The owned room covered by the user's own Pro (one per user). Null when they own no room.
+  primaryRoomId String?        @unique @map("primary_room_id") @db.Uuid
+  primaryRoom   Conversation?  @relation("PrimaryRoom", fields: [primaryRoomId], references: [id], onDelete: SetNull)
+  ownedRooms    Conversation[] @relation("RoomOwner")
+  supportedRoom Conversation?  @relation("RoomSupporter")
+  supportAsks   Conversation[] @relation("SupportRequest")
+  paidRooms     Conversation[] @relation("RoomPayer")
+  incomingRooms Conversation[] @relation("PendingOwner")
+  roomInvites   RoomInvite[]   @relation("Invitee")
+  sentInvites   RoomInvite[]   @relation("Inviter")
+
   // --- Profile (public, unless hidden by the privacy settings below) ---
   displayName String? @map("display_name") @db.VarChar(64)
   bio         String? @db.VarChar(280)
@@ -68,8 +82,9 @@ model Session {
   @@map("sessions")
 }
 
-/// A conversation: a direct one between exactly two people, or a room (stage B5).
+/// A conversation: a direct one between exactly two people, or a group room.
 /// Only who talks to whom is stored: what people type is never written to the database.
+/// Room rules (owner, Pro, limits): docs/rooms-spec.md.
 model Conversation {
   id        String               @id @default(uuid(7)) @db.Uuid
   kind      ConversationKind
@@ -78,6 +93,31 @@ model Conversation {
   createdAt DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
   members   ConversationMember[]
 
+  // --- Rooms only (null for DIRECT) ---
+  title            String?      @db.VarChar(64)
+  /// Every room has an owner, who need not be a member. A user who owns rooms cannot be deleted.
+  ownerId          String?      @map("owner_id") @db.Uuid
+  owner            User?        @relation("RoomOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  primaryOf        User?        @relation("PrimaryRoom")
+  /// The Pro member who agreed to support this room. One room per supporter (unique).
+  supporterId      String?      @unique @map("supporter_id") @db.Uuid
+  supporter        User?        @relation("RoomSupporter", fields: [supporterId], references: [id], onDelete: SetNull)
+  /// A member the owner asked to become the supporter; they still have to accept.
+  supportRequestId String?      @map("support_request_id") @db.Uuid
+  supportRequest   User?        @relation("SupportRequest", fields: [supportRequestId], references: [id], onDelete: SetNull)
+  /// Separate monthly payment for this room: active while in the future.
+  paidUntil        DateTime?    @map("paid_until") @db.Timestamptz(3)
+  paidById         String?      @map("paid_by_id") @db.Uuid
+  paidBy           User?        @relation("RoomPayer", fields: [paidById], references: [id], onDelete: SetNull)
+  /// End of the 7-day grace period started when the room lost its Pro basis through an event
+  /// (supporter left, ownership transferred...). Expiries by date are computed from the dates.
+  graceUntil       DateTime?    @map("grace_until") @db.Timestamptz(3)
+  /// Ownership offered to this member; they have to accept.
+  pendingOwnerId   String?      @map("pending_owner_id") @db.Uuid
+  pendingOwner     User?        @relation("PendingOwner", fields: [pendingOwnerId], references: [id], onDelete: SetNull)
+  invites          RoomInvite[]
+
+  @@index([ownerId])
   @@map("conversations")
 }
 
@@ -94,8 +134,33 @@ model ConversationMember {
   userId         String       @map("user_id") @db.Uuid
   user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   joinedAt       DateTime     @default(now()) @map("joined_at") @db.Timestamptz(3)
+  /// Rooms: ADMIN manages members and invites. OWNER is not stored here: it is Conversation.ownerId.
+  role           RoomRole     @default(MEMBER)
 
   @@id([conversationId, userId])
   @@index([userId])
   @@map("conversation_members")
+}
+
+enum RoomRole {
+  ADMIN
+  MEMBER
+
+  @@map("room_role")
+}
+
+/// An invitation to a room. It takes no seat until accepted.
+model RoomInvite {
+  id        String       @id @default(uuid(7)) @db.Uuid
+  roomId    String       @map("room_id") @db.Uuid
+  room      Conversation @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  inviteeId String       @map("invitee_id") @db.Uuid
+  invitee   User         @relation("Invitee", fields: [inviteeId], references: [id], onDelete: Cascade)
+  inviterId String?      @map("inviter_id") @db.Uuid
+  inviter   User?        @relation("Inviter", fields: [inviterId], references: [id], onDelete: SetNull)
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@unique([roomId, inviteeId])
+  @@index([inviteeId])
+  @@map("room_invites")
 }

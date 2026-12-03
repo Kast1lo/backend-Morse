@@ -2,12 +2,14 @@ import { ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { AvatarService, avatarUrl } from './avatar/avatar.service';
+import { GRACE_MS } from '../rooms/room-limit';
 import type {
   OwnProfile,
   PrivacySettings,
   PublicProfile,
   PublicUser,
-} from './user.types';
+} from './interfaces/user.interface';
+import type { ProfileRow } from './interfaces/user.interface';
 
 /** The signed-in user as the auth layer sees it. Never the password hash. */
 const PUBLIC_FIELDS = {
@@ -115,14 +117,28 @@ export class UsersService {
       where: { id },
       select: { avatarId: true },
     });
+    const now = new Date();
     await this.prisma.$transaction([
       // A direct conversation means nothing without both people in it.
       this.prisma.conversation.deleteMany({
         where: { kind: 'DIRECT', members: { some: { userId: id } } },
       }),
+      // Rooms they supported lose that support: 7 days of grace (docs/rooms-spec.md §6).
+      this.prisma.conversation.updateMany({
+        where: { supporterId: id, supporter: { proUntil: { gt: now } } },
+        data: { graceUntil: new Date(now.getTime() + GRACE_MS) },
+      }),
+      // Fails on rooms they still own (foreign key RESTRICT): see ownsRooms().
       this.prisma.user.deleteMany({ where: { id } }),
     ]);
     if (row?.avatarId) await this.avatars.discard(row.avatarId);
+  }
+
+  /** A room owner must transfer or delete their rooms before deleting the account (§9). */
+  async ownsRooms(id: string): Promise<boolean> {
+    return (
+      (await this.prisma.conversation.count({ where: { ownerId: id } })) > 0
+    );
   }
 
   async getOwnProfile(id: string): Promise<OwnProfile | null> {
@@ -229,14 +245,6 @@ export const escapeLike = (text: string) =>
 
 const isUniqueViolation = (e: unknown) =>
   e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
-
-export interface ProfileRow {
-  id: string;
-  username: string;
-  displayName: string | null;
-  bio: string | null;
-  avatarId: string | null;
-}
 
 /** The stored avatar id never leaves the service: clients get a URL. */
 export function toPublicProfile({

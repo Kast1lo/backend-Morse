@@ -2,7 +2,11 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import type Redis from 'ioredis';
 import { REDIS } from '../../core/redis/redis.constants';
-import type { LineState, Phrase } from './live.protocol';
+import type { LineState, Phrase } from './interfaces/live-protocol.interface';
+import type {
+  CommittedLine,
+  LiveRedis,
+} from './interfaces/live-state.interface';
 
 /**
  * Where lines live while people type: Redis only, never the database.
@@ -62,27 +66,6 @@ redis.call('ZREMRANGEBYSCORE', KEYS[3], '-inf', now - ttl)
 redis.call('PEXPIRE', KEYS[3], ttl)
 return { text, seq }
 `;
-
-type LiveRedis = Redis & {
-  liveWrite(
-    line: string,
-    idle: string,
-    ...args: (string | number)[]
-  ): Promise<number>;
-  liveCommit(
-    line: string,
-    idle: string,
-    said: string,
-    ...args: (string | number)[]
-  ): Promise<[string, number] | null>;
-};
-
-export interface CommittedLine {
-  conv: string;
-  phrase: Phrase;
-  /** The line's seq after the commit (its text is now empty). */
-  seq: number;
-}
 
 @Injectable()
 export class LiveStateService {

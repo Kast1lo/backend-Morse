@@ -21,22 +21,25 @@ import {
   WebSocketServer,
 } from '@nestjs/websockets';
 import type { Subscription } from 'rxjs';
-import type { Server, Socket } from 'socket.io';
+import type { Server } from 'socket.io';
 import type { EnvironmentVariables } from '../../core/config/env.validation';
 import { PrismaService } from '../../core/prisma/prisma.service';
+import { ConversationEvents } from '../conversations/conversation-events';
 import { ConversationsService } from '../conversations/conversations.service';
-import type { PublicUser } from '../users/user.types';
+import type { PublicUser } from '../users/interfaces/user.interface';
 import { applyOps, isBoundary } from './live-line';
 import { LiveStateService } from './live-state.service';
-import {
-  type ErrorCode,
-  type JoinAck,
-  LiveEvent,
-  parseConv,
-  parseType,
-  type TypeAck,
-} from './live.protocol';
+import { LiveEvent, parseConv, parseType } from './live.protocol';
 import { TokenBucket } from './token-bucket';
+import type {
+  ErrorCode,
+  JoinAck,
+  TypeAck,
+} from './interfaces/live-protocol.interface';
+import type {
+  LiveSocket,
+  LiveSocketData,
+} from './interfaces/live-socket.interface';
 
 export const LIVE_PATH = '/api/live';
 
@@ -44,22 +47,6 @@ export const LIVE_PATH = '/api/live';
 const MAX_JOINED = 50;
 /** Invalid or refused messages before a socket is cut off. */
 const MAX_STRIKES = 20;
-
-interface LiveSocketData {
-  user: PublicUser;
-  sessionId: string | undefined;
-  /** The user's "show online status" setting, read when the socket connected. */
-  showOnline: boolean;
-  checkedAt: number;
-  convs: Set<string>;
-  /** Typing batches: the frontend sends ~25 a second while someone types fast. */
-  typing: TokenBucket;
-  /** join / leave. */
-  control: TokenBucket;
-  strikes: number;
-}
-
-type LiveSocket = Socket & { data: Partial<LiveSocketData> };
 
 const roomOf = (conv: string) => `conv:${conv}`;
 const userRoom = (user: string) => `user:${user}`;
@@ -90,7 +77,7 @@ export class LiveGateway
   private readonly logger = new Logger(LiveGateway.name);
   private readonly socketsPerUser = new Map<string, number>();
   private readonly timers: NodeJS.Timeout[] = [];
-  private signOuts?: Subscription;
+  private readonly subscriptions: Subscription[] = [];
   private sweeping = false;
   private rechecking = false;
 
@@ -104,6 +91,7 @@ export class LiveGateway
     private readonly wsAuth: WsAuthenticator,
     private readonly authEvents: AuthenticationEvents,
     private readonly conversations: ConversationsService,
+    private readonly conversationEvents: ConversationEvents,
     private readonly state: LiveStateService,
     private readonly prisma: PrismaService,
     config: ConfigService<EnvironmentVariables, true>,
@@ -316,18 +304,28 @@ export class LiveGateway
     for (const timer of this.timers) timer.unref();
 
     // Signed out on this or another device: those sockets go at once.
-    this.signOuts = this.authEvents.events$.subscribe((event) => {
-      if (event.type !== 'sign-out') return;
-      const room = event.everywhere
-        ? userRoom(event.userId)
-        : event.sessionId && sessionRoom(event.sessionId);
-      if (room) this.server.in(room).disconnectSockets(true);
-    });
+    this.subscriptions.push(
+      this.authEvents.events$.subscribe((event) => {
+        if (event.type !== 'sign-out') return;
+        const room = event.everywhere
+          ? userRoom(event.userId)
+          : event.sessionId && sessionRoom(event.sessionId);
+        if (room) this.server.in(room).disconnectSockets(true);
+      }),
+      // Left or removed from a room: their sockets stop receiving it at once.
+      this.conversationEvents.memberRemoved$.subscribe(({ conv, userId }) => {
+        void this.evict(conv, userRoom(userId));
+      }),
+      // Room deleted: everyone is out.
+      this.conversationEvents.closed$.subscribe(({ conv }) => {
+        void this.evict(conv, roomOf(conv));
+      }),
+    );
   }
 
   onModuleDestroy() {
     for (const timer of this.timers) clearInterval(timer);
-    this.signOuts?.unsubscribe();
+    for (const subscription of this.subscriptions) subscription.unsubscribe();
   }
 
   /** Commits lines idle for LIVE_COMMIT_IDLE_MS and tells everyone in the conversation. */
@@ -375,6 +373,28 @@ export class LiveGateway
       this.logger.warn({ err: error }, 'Re-checking live sessions failed');
     } finally {
       this.rechecking = false;
+    }
+  }
+
+  /** Takes the sockets in `selector` out of the conversation and tells them so. */
+  private async evict(conv: string, selector: string): Promise<void> {
+    const room = roomOf(conv);
+    try {
+      const sockets = await this.server.in(selector).fetchSockets();
+      for (const remote of sockets) {
+        const socket = this.server.sockets.sockets.get(remote.id) as
+          LiveSocket | undefined;
+        if (!socket?.rooms.has(room)) continue;
+        socket.data.convs?.delete(conv);
+        await this.announceLeft(socket, conv);
+        await socket.leave(room);
+        socket.emit(LiveEvent.Removed, { conv });
+      }
+    } catch (error) {
+      this.logger.warn(
+        { err: error },
+        'Removing sockets from a conversation failed',
+      );
     }
   }
 

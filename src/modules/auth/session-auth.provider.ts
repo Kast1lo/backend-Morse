@@ -5,7 +5,7 @@ import {
   type SessionRecord,
 } from '@nestjs/authentication';
 import { UsersService } from '../users/users.service';
-import type { PublicUser } from '../users/user.types';
+import type { PublicUser } from '../users/interfaces/user.interface';
 
 /** Signs requests in from the session cookie. A deleted user ends their sessions on the next request. */
 @Injectable()

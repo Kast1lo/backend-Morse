@@ -22,7 +22,7 @@ import { SearchUsersDto } from './dto/search-users.dto';
 import { UpdatePrivacyDto } from './dto/update-privacy.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { USERNAME_PATTERN } from './username';
-import type { PublicUser } from './user.types';
+import type { PublicUser } from './interfaces/user.interface';
 import { UsersService } from './users.service';
 
 @ApiTags('users')

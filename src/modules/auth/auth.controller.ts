@@ -19,7 +19,7 @@ import {
 } from '@nestjs/authentication';
 import { ApiCookieAuth, ApiTags } from '@nestjs/swagger';
 import { AuthRateLimit } from '../../core/throttle/auth-rate-limit.decorator';
-import type { PublicUser } from '../users/user.types';
+import type { PublicUser } from '../users/interfaces/user.interface';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';

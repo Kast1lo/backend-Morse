@@ -1,4 +1,5 @@
-import { applyOps, isAllowedText, isBoundary, type Op } from './live-line';
+import { applyOps, isAllowedText, isBoundary } from './live-line';
+import type { Op } from './interfaces/live-line.interface';
 
 const ok = (text: string) => ({ ok: true, text });
 

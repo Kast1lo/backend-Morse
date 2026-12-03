@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   ForbiddenException,
   HttpException,
   HttpStatus,
@@ -10,10 +11,11 @@ import type {
   SignInService,
 } from '@nestjs/authentication';
 import type { UsersService } from '../users/users.service';
-import type { PublicUser } from '../users/user.types';
+import type { PublicUser } from '../users/interfaces/user.interface';
 import {
   AuthService,
   INVALID_CREDENTIALS,
+  OWNS_ROOMS,
   TOO_MANY_ATTEMPTS,
   WRONG_CURRENT_PASSWORD,
 } from './auth.service';
@@ -37,6 +39,7 @@ describe('AuthService', () => {
       | 'getPasswordHash'
       | 'setPasswordHash'
       | 'delete'
+      | 'ownsRooms'
     >
   >;
   let hasher: jest.Mocked<Pick<PasswordHasher, 'hash' | 'verify'>>;
@@ -56,6 +59,7 @@ describe('AuthService', () => {
       getPasswordHash: jest.fn(),
       setPasswordHash: jest.fn(),
       delete: jest.fn(),
+      ownsRooms: jest.fn().mockResolvedValue(false),
     };
     hasher = { hash: jest.fn(), verify: jest.fn() };
     signIn = {
@@ -225,6 +229,16 @@ describe('AuthService', () => {
       await service.deleteAccount(user, 'password');
       expect(signIn.signOutEverywhere).toHaveBeenCalledWith('u1');
       expect(users.delete).toHaveBeenCalledWith('u1');
+    });
+
+    it('a room owner must hand over or delete rooms first, and stays signed in', async () => {
+      hasher.verify.mockResolvedValue(true);
+      users.ownsRooms.mockResolvedValue(true);
+      await expect(service.deleteAccount(user, 'password')).rejects.toThrow(
+        new ConflictException(OWNS_ROOMS),
+      );
+      expect(signIn.signOutEverywhere).not.toHaveBeenCalled();
+      expect(users.delete).not.toHaveBeenCalled();
     });
 
     it('security: a wrong password deletes nothing', async () => {

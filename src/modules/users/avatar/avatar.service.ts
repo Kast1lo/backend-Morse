@@ -1,11 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../../core/prisma/prisma.service';
-import {
-  StorageService,
-  type StoredObject,
-} from '../../../core/storage/storage.service';
+import { StorageService } from '../../../core/storage/storage.service';
 import { toAvatar } from './avatar-image';
+import type { StoredObject } from '../../../core/storage/interfaces/stored-object.interface';
 
 /** Avatar ids are random (128 bits), so a URL cannot be guessed from a username or user id. */
 export const AVATAR_ID_PATTERN = /^[A-Za-z0-9_-]{22}$/;

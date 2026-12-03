@@ -28,3 +28,11 @@ export interface OwnProfile extends PublicProfile {
   createdAt: Date;
   privacy: PrivacySettings;
 }
+
+export interface ProfileRow {
+  id: string;
+  username: string;
+  displayName: string | null;
+  bio: string | null;
+  avatarId: string | null;
+}

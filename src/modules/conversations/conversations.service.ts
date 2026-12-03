@@ -11,11 +11,12 @@ import {
   PROFILE_FIELDS,
   toPublicProfile,
 } from '../users/users.service';
-import type { ConversationView } from './conversation.types';
+import type { ConversationView } from './interfaces/conversation.interface';
 
 const VIEW_SELECT = {
   id: true,
   kind: true,
+  title: true,
   createdAt: true,
   members: {
     select: { user: { select: PROFILE_FIELDS } },
@@ -131,6 +132,7 @@ function toView(row: ViewRow): ConversationView {
   return {
     id: row.id,
     kind: row.kind,
+    title: row.title,
     createdAt: row.createdAt,
     members: row.members.map((m) => toPublicProfile(m.user)),
   };

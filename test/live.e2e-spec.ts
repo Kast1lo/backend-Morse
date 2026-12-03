@@ -2,7 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import type { Socket } from 'socket.io-client';
 import type { PrismaClient } from '../src/generated/prisma/client';
-import { applyOps, type Op } from '../src/modules/live/live-line';
+import { applyOps } from '../src/modules/live/live-line';
 import { registerUser } from './utils/auth';
 import { createTestApp } from './utils/create-app';
 import {
@@ -21,6 +21,7 @@ import {
   openDirect,
   sleep,
 } from './utils/live';
+import type { Op } from '../src/modules/live/interfaces/live-line.interface';
 
 const IDLE_MS = 400;
 const PHRASE_TTL_MS = 1500;

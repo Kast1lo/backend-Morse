@@ -1,5 +1,10 @@
 import { isUUID } from 'class-validator';
-import { MAX_LINE_LENGTH, type Op } from './live-line';
+import { MAX_LINE_LENGTH } from './live-line';
+import type { Op } from './interfaces/live-line.interface';
+import type {
+  ConvPayload,
+  TypePayload,
+} from './interfaces/live-protocol.interface';
 
 /**
  * The live protocol, shared in spirit with the frontend (keep the two in step).
@@ -13,6 +18,7 @@ import { MAX_LINE_LENGTH, type Op } from './live-line';
  *   typed     { conv, author, seq, ops, cursor }   someone's line changed
  *   committed { conv, author, id, text, at, seq }  a line was finished (10 s without typing)
  *   presence  { conv, user, here }                  someone opened or left the conversation
+ *   removed   { conv }                              you are no longer in it (left, removed, deleted)
  */
 export const LiveEvent = {
   Join: 'join',
@@ -21,64 +27,13 @@ export const LiveEvent = {
   Typed: 'typed',
   Committed: 'committed',
   Presence: 'presence',
+  Removed: 'removed',
 } as const;
 
 /** Most edits in one batch. The frontend sends a batch every ~40 ms, so a few are typical. */
 export const MAX_OPS_PER_BATCH = 64;
 /** seq is a per-line counter: plenty of room, and it stays a safe integer everywhere. */
 export const MAX_SEQ = 2 ** 31 - 1;
-
-export interface ConvPayload {
-  conv: string;
-}
-
-export interface TypePayload {
-  conv: string;
-  /** The line's sequence number after this batch: the last one the client saw, plus one. */
-  seq: number;
-  ops: Op[];
-  /** Where the author's cursor is after the batch. */
-  cursor: number;
-}
-
-export interface LineState {
-  author: string;
-  text: string;
-  seq: number;
-  cursor: number;
-}
-
-export interface Phrase {
-  id: string;
-  author: string;
-  text: string;
-  /** When it was committed (ms since epoch): clients show it until at + phrase lifetime. */
-  at: number;
-}
-
-export type ErrorCode =
-  | 'invalid'
-  | 'not_found'
-  | 'not_joined'
-  | 'out_of_sync'
-  | 'rejected'
-  | 'rate_limited';
-
-export type JoinAck =
-  | {
-      ok: true;
-      conv: string;
-      lines: LineState[];
-      phrases: Phrase[];
-      here: string[];
-      phraseTtlMs: number;
-    }
-  | { error: ErrorCode };
-
-export type TypeAck =
-  | { ok: true; seq: number }
-  | { error: 'out_of_sync'; line: LineState }
-  | { error: Exclude<ErrorCode, 'out_of_sync'> };
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' &&

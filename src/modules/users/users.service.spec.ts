@@ -17,7 +17,7 @@ describe('UsersService', () => {
       findMany: jest.fn(),
       deleteMany: jest.fn(),
     },
-    conversation: { deleteMany: jest.fn() },
+    conversation: { deleteMany: jest.fn(), updateMany: jest.fn() },
     $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
   };
   const avatars = { discard: jest.fn() };

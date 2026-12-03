@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   ForbiddenException,
   HttpException,
   HttpStatus,
@@ -11,7 +12,7 @@ import {
   SignInService,
 } from '@nestjs/authentication';
 import { UsersService } from '../users/users.service';
-import type { PublicUser } from '../users/user.types';
+import type { PublicUser } from '../users/interfaces/user.interface';
 import type { LoginDto } from './dto/login.dto';
 import type { RegisterDto } from './dto/register.dto';
 import { LoginAttemptsService } from './login-attempts.service';
@@ -19,6 +20,8 @@ import { LoginAttemptsService } from './login-attempts.service';
 export const INVALID_CREDENTIALS = 'Invalid email or password';
 export const TOO_MANY_ATTEMPTS =
   'Too many failed sign-in attempts. Try again later.';
+export const OWNS_ROOMS =
+  'Transfer or delete the rooms you own before deleting your account';
 export const WRONG_CURRENT_PASSWORD = 'Current password is incorrect';
 
 @Injectable()
@@ -83,6 +86,10 @@ export class AuthService {
   /** Deletes the account after checking the password; all sessions end and the cookie is cleared. */
   async deleteAccount(user: PublicUser, password: string): Promise<void> {
     await this.confirmPassword(user, password);
+    // Checked before signing out, so a refused deletion leaves the user signed in.
+    if (await this.users.ownsRooms(user.id)) {
+      throw new ConflictException(OWNS_ROOMS);
+    }
     await this.signIn.signOutEverywhere(user.id);
     await this.users.delete(user.id);
   }
