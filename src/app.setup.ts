@@ -4,7 +4,10 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
-import { NodeEnv, type EnvironmentVariables } from './core/config/env.validation';
+import {
+  NodeEnv,
+  type EnvironmentVariables,
+} from './core/config/env.validation';
 
 export const API_PREFIX = 'api';
 
@@ -38,6 +41,9 @@ export function configureApp(
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
     maxAge: 600,
   });
+
+  // Cross-site form/fetch writes are refused (Fetch Metadata + Origin check). The frontend is trusted.
+  app.enableCsrfProtection({ trustedOrigins: origins });
 
   // Small bodies by default: large uploads will get their own endpoint (tus).
   const limit = config.get('BODY_LIMIT', { infer: true });

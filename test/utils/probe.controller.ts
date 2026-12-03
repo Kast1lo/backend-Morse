@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Post, Query } from '@nestjs/common';
+import { Public } from '@nestjs/authentication';
 import { IsInt, IsString, Max, MaxLength, Min } from 'class-validator';
 
 export class ProbeDto {
@@ -13,6 +14,7 @@ export class ProbeDto {
 }
 
 /** Test-only endpoints used to check how the global HTTP setup treats input and errors. */
+@Public()
 @Controller('probe')
 export class ProbeController {
   @Post('echo')

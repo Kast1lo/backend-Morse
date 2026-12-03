@@ -5,6 +5,7 @@ import {
   HealthIndicatorService,
 } from '@nestjs/terminus';
 import { SkipThrottle } from '@nestjs/throttler';
+import { Public } from '@nestjs/authentication';
 import type { Redis } from 'ioredis';
 import { PrismaService } from '../prisma/prisma.service';
 import { REDIS } from '../redis/redis.constants';
@@ -13,6 +14,7 @@ import { REDIS } from '../redis/redis.constants';
  * Liveness: the process is up. Readiness: its dependencies answer.
  * A failed check reports only "down": connection errors (hosts, ports, users) never reach the client.
  */
+@Public()
 @SkipThrottle()
 @Controller('health')
 export class HealthController {

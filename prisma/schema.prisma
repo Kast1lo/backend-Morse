@@ -1,4 +1,4 @@
-// Morse database schema. Models are added stage by stage (users and sessions come in stage 2).
+// Morse database schema. Models are added stage by stage.
 
 generator client {
   provider     = "prisma-client"
@@ -8,4 +8,37 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+model User {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  /// Stored lowercased, so uniqueness is case-insensitive.
+  email        String    @unique @db.VarChar(254)
+  /// Public handle, stored lowercased: a-z, 0-9 and _, 3 to 32 characters.
+  username     String    @unique @db.VarChar(32)
+  /// scrypt hash from @nestjs/authentication's PasswordHasher. Never leaves the server.
+  passwordHash String    @map("password_hash")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  sessions     Session[]
+
+  @@map("users")
+}
+
+/// A signed-in browser. `id` is the SHA-256 of the cookie token: the token itself is never stored.
+model Session {
+  id           String    @id @db.VarChar(64)
+  userId       String    @map("user_id") @db.Uuid
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt    DateTime  @map("created_at") @db.Timestamptz(3)
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
+  lastActiveAt DateTime  @map("last_active_at") @db.Timestamptz(3)
+  /// 'pending' | 'verified' once two-factor sign-in exists (stage B8).
+  mfa          String?   @db.VarChar(16)
+  /// Device info shown in the session list: IP address and user agent.
+  metadata     Json?
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
 }

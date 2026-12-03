@@ -106,6 +106,44 @@ export class EnvironmentVariables {
     protocols: ['redis', 'rediss'],
   })
   REDIS_URL: string;
+
+  // --- Auth ---
+
+  /** A login session ends this many days after sign-in, however active it is. */
+  @Transform(toInt)
+  @IsInt()
+  @Min(1)
+  @Max(90)
+  SESSION_ABSOLUTE_TTL_DAYS = 30;
+
+  /** ...and earlier, after this many days without any request. */
+  @Transform(toInt)
+  @IsInt()
+  @Min(1)
+  @Max(90)
+  SESSION_IDLE_TTL_DAYS = 7;
+
+  /** Requests per window to login/register from one IP. */
+  @Transform(toInt)
+  @IsInt()
+  @Min(1)
+  AUTH_THROTTLE_LIMIT = 10;
+
+  @Transform(toInt)
+  @IsInt()
+  @Min(1000)
+  AUTH_THROTTLE_TTL_MS = 60_000;
+
+  /** Failed logins for one account before it is locked for LOGIN_LOCK_SEC. */
+  @Transform(toInt)
+  @IsInt()
+  @Min(1)
+  LOGIN_MAX_FAILURES = 5;
+
+  @Transform(toInt)
+  @IsInt()
+  @Min(10)
+  LOGIN_LOCK_SEC = 900;
 }
 
 export function validateEnv(
@@ -136,6 +174,14 @@ export function validateEnv(
         children: [],
       });
     }
+  }
+
+  if (env.SESSION_IDLE_TTL_DAYS > env.SESSION_ABSOLUTE_TTL_DAYS) {
+    errors.push({
+      property: 'SESSION_IDLE_TTL_DAYS',
+      constraints: { order: 'must not exceed SESSION_ABSOLUTE_TTL_DAYS' },
+      children: [],
+    });
   }
 
   if (errors.length > 0) {

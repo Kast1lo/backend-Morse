@@ -51,13 +51,22 @@ prisma/            database schema and migrations
 |---|---|
 | `GET /api/health/live` | The process is up |
 | `GET /api/health/ready` | PostgreSQL and Redis answer (503 otherwise) |
+| `POST /api/auth/register` | Create an account (email, username, password) and sign in |
+| `POST /api/auth/login` | Sign in with email and password |
+| `POST /api/auth/logout` | Sign out this browser |
+| `POST /api/auth/logout-all` | Sign out every device |
+| `GET /api/auth/me` | The signed-in user |
+| `GET /api/auth/sessions` | Signed-in devices (IP, browser, last activity) |
+| `DELETE /api/auth/sessions/:id` | Sign out one device |
 | `/api/docs` | Swagger UI (not served in production) |
+
+Every route requires a signed-in user unless it is marked `@Public()`.
 
 ## Security baseline
 
 Set up in `src/app.setup.ts`, shared by `main.ts` and the e2e tests:
 
-- Configuration is validated at startup (`src/config/env.validation.ts`): the app refuses to start with missing or unsafe values, such as a wildcard CORS origin or http origins in production.
+- Configuration is validated at startup (`src/core/config/env.validation.ts`): the app refuses to start with missing or unsafe values, such as a wildcard CORS origin or http origins in production.
 - Helmet security headers, no `X-Powered-By`.
 - CORS limited to the origins listed in `CORS_ORIGINS`.
 - Global validation: unknown fields are rejected, types are enforced.
@@ -65,3 +74,12 @@ Set up in `src/app.setup.ts`, shared by `main.ts` and the e2e tests:
 - Global rate limiting; `TRUST_PROXY` controls whether `X-Forwarded-For` is believed (0 locally, 1 behind Dokploy).
 - Internal errors and dependency failures are never sent to the client; credentials and query strings are kept out of logs.
 - Postgres and Redis listen on 127.0.0.1 only and require passwords.
+
+Authentication (`src/modules/auth`, built on `@nestjs/authentication`):
+
+- Server-side sessions in a `__Host-sid` cookie (HttpOnly, Secure, SameSite=Lax). The database stores only the SHA-256 of each token.
+- Passwords hashed with scrypt; an unknown email still runs a full hash check, so timing does not reveal registered emails.
+- Sessions end after `SESSION_ABSOLUTE_TTL_DAYS`, or after `SESSION_IDLE_TTL_DAYS` without activity.
+- Brute force: a strict per-IP limit on password routes (`AUTH_THROTTLE_*`) and a per-account lock after `LOGIN_MAX_FAILURES` failures (`LOGIN_LOCK_SEC`), for registered and unknown emails alike.
+- Cross-site writes are refused (`enableCsrfProtection`), except from the frontend origins in `CORS_ORIGINS`.
+- The session store is checked against the package's own store contract suite (`test/session-store.e2e-spec.ts`).

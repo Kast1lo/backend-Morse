@@ -18,6 +18,12 @@ if (!process.env.TEST_DATABASE_URL) {
   throw new Error('TEST_DATABASE_URL is not set: copy .env.example to .env');
 }
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+// Redis logical database 1 for tests (development uses 0), so tests may flush it freely.
+const redisUrl = new URL(process.env.REDIS_URL!);
+redisUrl.pathname = '/1';
+process.env.REDIS_URL = redisUrl.toString();
+// Auth limits high enough for the suites; tests of the limits themselves lower them.
+process.env.AUTH_THROTTLE_LIMIT = '1000';
 process.env.NODE_ENV = 'test';
 process.env.LOG_LEVEL = 'silent';
 process.env.CORS_ORIGINS = 'http://localhost:4400';

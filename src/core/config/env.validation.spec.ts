@@ -59,10 +59,34 @@ describe('validateEnv', () => {
     ['THROTTLE_TTL_MS', '10'],
     ['TRUST_PROXY', '-1'],
     ['TRUST_PROXY', 'true'],
+    ['SESSION_ABSOLUTE_TTL_DAYS', '0'],
+    ['SESSION_ABSOLUTE_TTL_DAYS', '365'],
+    ['SESSION_IDLE_TTL_DAYS', '0'],
+    ['LOGIN_MAX_FAILURES', '0'],
+    ['LOGIN_LOCK_SEC', '1'],
+    ['AUTH_THROTTLE_LIMIT', '0'],
     ['DATABASE_URL', 'mysql://u:p@localhost/db'],
     ['REDIS_URL', 'http://localhost:6379'],
   ])('rejects %s=%s', (key, value) => {
     expect(() => validateEnv({ ...valid, [key]: value })).toThrow(key);
+  });
+
+  it('applies auth defaults', () => {
+    const env = validateEnv(valid);
+    expect(env.SESSION_ABSOLUTE_TTL_DAYS).toBe(30);
+    expect(env.SESSION_IDLE_TTL_DAYS).toBe(7);
+    expect(env.LOGIN_MAX_FAILURES).toBe(5);
+    expect(env.AUTH_THROTTLE_LIMIT).toBe(10);
+  });
+
+  it('refuses an idle timeout longer than the absolute one', () => {
+    expect(() =>
+      validateEnv({
+        ...valid,
+        SESSION_ABSOLUTE_TTL_DAYS: '7',
+        SESSION_IDLE_TTL_DAYS: '14',
+      }),
+    ).toThrow('SESSION_IDLE_TTL_DAYS');
   });
 
   describe('security', () => {

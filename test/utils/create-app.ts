@@ -29,11 +29,9 @@ export async function createTestApp(
     controllers: options.controllers ?? [],
   });
   if (options.throttle) {
-    builder = builder
-      .overrideProvider(getOptionsToken())
-      .useValue({
-        throttlers: [options.throttle],
-      } satisfies ThrottlerModuleOptions);
+    builder = builder.overrideProvider(getOptionsToken()).useValue({
+      throttlers: [options.throttle],
+    } satisfies ThrottlerModuleOptions);
   }
   const moduleRef = await builder.compile();
 

@@ -11,6 +11,7 @@ import { buildLoggerParams } from './config/logger.config';
 import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
+import { notAuthRateLimited } from './throttle/auth-rate-limit.decorator';
 
 /**
  * Infrastructure shared by every feature: configuration, logging, rate limiting,
@@ -36,8 +37,17 @@ import { RedisModule } from './redis/redis.module';
       useFactory: (config: ConfigService<EnvironmentVariables, true>) => ({
         throttlers: [
           {
+            name: 'default',
             ttl: config.get('THROTTLE_TTL_MS', { infer: true }),
             limit: config.get('THROTTLE_LIMIT', { infer: true }),
+          },
+          {
+            name: 'auth',
+            ttl: config.get('AUTH_THROTTLE_TTL_MS', { infer: true }),
+            limit: config.get('AUTH_THROTTLE_LIMIT', { infer: true }),
+            skipIf: notAuthRateLimited,
+            // One bucket per IP for all password routes, so guesses can't be spread across them.
+            generateKey: (_context, tracker, name) => `${name}:${tracker}`,
           },
         ],
       }),
