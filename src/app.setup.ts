@@ -4,6 +4,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
+import { LiveIoAdapter } from './core/realtime/live-io.adapter';
 import {
   NodeEnv,
   type EnvironmentVariables,
@@ -44,6 +45,9 @@ export function configureApp(
 
   // Cross-site form/fetch writes are refused (Fetch Metadata + Origin check). The frontend is trusted.
   app.enableCsrfProtection({ trustedOrigins: origins });
+
+  // Live typing over WebSocket: only from the frontend's origin, small frames, messages in order.
+  app.useWebSocketAdapter(new LiveIoAdapter(app, origins));
 
   // Small bodies by default: large uploads will get their own endpoint (tus).
   const limit = config.get('BODY_LIMIT', { infer: true });

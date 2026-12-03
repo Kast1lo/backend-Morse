@@ -42,6 +42,8 @@ import { notUploadRateLimited } from './throttle/upload-rate-limit.decorator';
             name: 'default',
             ttl: config.get('THROTTLE_TTL_MS', { infer: true }),
             limit: config.get('THROTTLE_LIMIT', { infer: true }),
+            // HTTP only: WebSocket messages have no IP here, and the live gateway limits each socket itself.
+            skipIf: (context) => context.getType() !== 'http',
           },
           {
             name: 'auth',

@@ -30,12 +30,14 @@ services:
       - redis-server
       - --requirepass
       - ${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}
+      # Nothing is written to disk: Redis holds what people are typing, which must never be stored.
+      # (Login-failure counters are lost on restart, which is acceptable.)
       - --appendonly
-      - 'yes'
+      - 'no'
+      - --save
+      - ''
     ports:
       - '127.0.0.1:${REDIS_PORT:-6379}:6379'
-    volumes:
-      - redis-data:/data
     healthcheck:
       test: ['CMD-SHELL', 'redis-cli -a "$${REDIS_PASSWORD}" --no-auth-warning ping | grep -q PONG']
       interval: 5s
@@ -65,5 +67,4 @@ services:
 
 volumes:
   postgres-data:
-  redis-data:
   storage-data:

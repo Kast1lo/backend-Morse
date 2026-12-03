@@ -71,6 +71,9 @@ describe('validateEnv', () => {
     ['AUTH_THROTTLE_LIMIT', '0'],
     ['DATABASE_URL', 'mysql://u:p@localhost/db'],
     ['REDIS_URL', 'http://localhost:6379'],
+    ['LIVE_COMMIT_IDLE_MS', '0'],
+    ['LIVE_SWEEP_MS', '1'],
+    ['LIVE_MAX_SOCKETS_PER_USER', '0'],
   ])('rejects %s=%s', (key, value) => {
     expect(() => validateEnv({ ...valid, [key]: value })).toThrow(key);
   });
@@ -81,6 +84,12 @@ describe('validateEnv', () => {
     expect(env.SESSION_IDLE_TTL_DAYS).toBe(7);
     expect(env.LOGIN_MAX_FAILURES).toBe(5);
     expect(env.AUTH_THROTTLE_LIMIT).toBe(10);
+  });
+
+  it('applies live typing defaults: commit after 10 s, phrases gone after 30 s', () => {
+    const env = validateEnv(valid);
+    expect(env.LIVE_COMMIT_IDLE_MS).toBe(10_000);
+    expect(env.LIVE_PHRASE_TTL_MS).toBe(30_000);
   });
 
   it('refuses an idle timeout longer than the absolute one', () => {

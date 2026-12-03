@@ -190,6 +190,43 @@ export class EnvironmentVariables {
   @IsInt()
   @Min(1000)
   UPLOAD_THROTTLE_TTL_MS = 60_000;
+
+  // --- Live typing ---
+
+  /** A line is committed once its author has not typed for this long. */
+  @Transform(toInt)
+  @IsInt()
+  @Min(100)
+  @Max(600_000)
+  LIVE_COMMIT_IDLE_MS = 10_000;
+
+  /** A committed phrase stays visible (and is kept in Redis for reconnecting clients) this long, then is gone. */
+  @Transform(toInt)
+  @IsInt()
+  @Min(100)
+  @Max(600_000)
+  LIVE_PHRASE_TTL_MS = 30_000;
+
+  /** How often idle lines are looked for: a line is committed up to this much after its idle time. */
+  @Transform(toInt)
+  @IsInt()
+  @Min(20)
+  @Max(10_000)
+  LIVE_SWEEP_MS = 500;
+
+  /** A socket's session is checked again this often: a revoked session is cut off within it. */
+  @Transform(toInt)
+  @IsInt()
+  @Min(100)
+  @Max(300_000)
+  LIVE_AUTH_RECHECK_MS = 5_000;
+
+  /** Live connections one user may hold at once (tabs, devices). */
+  @Transform(toInt)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  LIVE_MAX_SOCKETS_PER_USER = 10;
 }
 
 export function validateEnv(

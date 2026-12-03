@@ -18,7 +18,7 @@ const PUBLIC_FIELDS = {
 } as const;
 
 /** What other users may see. No email, no dates, no settings. */
-const PROFILE_FIELDS = {
+export const PROFILE_FIELDS = {
   id: true,
   username: true,
   displayName: true,
@@ -106,13 +106,22 @@ export class UsersService {
     await this.prisma.user.update({ where: { id }, data: { passwordHash } });
   }
 
-  /** Deletes the user; their sessions go with them (foreign key cascade), then their avatar file. */
+  /**
+   * Deletes the user with their direct conversations; sessions and memberships go with them
+   * (foreign key cascade), then the avatar file.
+   */
   async delete(id: string): Promise<void> {
     const row = await this.prisma.user.findUnique({
       where: { id },
       select: { avatarId: true },
     });
-    await this.prisma.user.deleteMany({ where: { id } });
+    await this.prisma.$transaction([
+      // A direct conversation means nothing without both people in it.
+      this.prisma.conversation.deleteMany({
+        where: { kind: 'DIRECT', members: { some: { userId: id } } },
+      }),
+      this.prisma.user.deleteMany({ where: { id } }),
+    ]);
     if (row?.avatarId) await this.avatars.discard(row.avatarId);
   }
 
@@ -221,7 +230,7 @@ export const escapeLike = (text: string) =>
 const isUniqueViolation = (e: unknown) =>
   e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
-interface ProfileRow {
+export interface ProfileRow {
   id: string;
   username: string;
   displayName: string | null;
@@ -230,7 +239,10 @@ interface ProfileRow {
 }
 
 /** The stored avatar id never leaves the service: clients get a URL. */
-function toPublicProfile({ avatarId, ...profile }: ProfileRow): PublicProfile {
+export function toPublicProfile({
+  avatarId,
+  ...profile
+}: ProfileRow): PublicProfile {
   return { ...profile, avatarUrl: avatarUrl(avatarId) };
 }
 

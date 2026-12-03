@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { CoreModule } from './core/core.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { ConversationsModule } from './modules/conversations/conversations.module';
+import { LiveModule } from './modules/live/live.module';
 import { UsersModule } from './modules/users/users.module';
 
 @Module({
@@ -9,6 +11,8 @@ import { UsersModule } from './modules/users/users.module';
     // Feature modules from src/modules.
     UsersModule,
     AuthModule,
+    ConversationsModule,
+    LiveModule,
   ],
 })
 export class AppModule {}

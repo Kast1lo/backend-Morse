@@ -1,5 +1,3 @@
-// Morse database schema. Models are added stage by stage.
-
 generator client {
   provider     = "prisma-client"
   output       = "../src/generated/prisma"
@@ -11,16 +9,17 @@ datasource db {
 }
 
 model User {
-  id           String    @id @default(uuid(7)) @db.Uuid
+  id           String               @id @default(uuid(7)) @db.Uuid
   /// Stored lowercased, so uniqueness is case-insensitive.
-  email        String    @unique @db.VarChar(254)
+  email        String               @unique @db.VarChar(254)
   /// Public handle, stored lowercased: a-z, 0-9 and _, 3 to 32 characters.
-  username     String    @unique @db.VarChar(32)
+  username     String               @unique @db.VarChar(32)
   /// scrypt hash from @nestjs/authentication's PasswordHasher. Never leaves the server.
-  passwordHash String    @map("password_hash")
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  passwordHash String               @map("password_hash")
+  createdAt    DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
   sessions     Session[]
+  memberships  ConversationMember[]
 
   // --- Profile (public, unless hidden by the privacy settings below) ---
   displayName String? @map("display_name") @db.VarChar(64)
@@ -67,4 +66,36 @@ model Session {
   @@index([userId])
   @@index([expiresAt])
   @@map("sessions")
+}
+
+/// A conversation: a direct one between exactly two people, or a room (stage B5).
+/// Only who talks to whom is stored: what people type is never written to the database.
+model Conversation {
+  id        String               @id @default(uuid(7)) @db.Uuid
+  kind      ConversationKind
+  /// For DIRECT: "<smaller user id>:<larger user id>", so a pair has at most one conversation.
+  directKey String?              @unique @map("direct_key") @db.VarChar(73)
+  createdAt DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  members   ConversationMember[]
+
+  @@map("conversations")
+}
+
+enum ConversationKind {
+  DIRECT
+  ROOM
+
+  @@map("conversation_kind")
+}
+
+model ConversationMember {
+  conversationId String       @map("conversation_id") @db.Uuid
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  userId         String       @map("user_id") @db.Uuid
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt       DateTime     @default(now()) @map("joined_at") @db.Timestamptz(3)
+
+  @@id([conversationId, userId])
+  @@index([userId])
+  @@map("conversation_members")
 }

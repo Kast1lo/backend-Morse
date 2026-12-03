@@ -68,9 +68,33 @@ prisma/            database schema and migrations
 | `PATCH /api/users/me/privacy` | Discoverable, online status, who can message |
 | `GET /api/users/search?q=` | Discoverable users by username prefix (3+ characters, 20 results) |
 | `GET /api/users/:username` | Public profile (404 if hidden or missing) |
+| `GET /api/conversations` | My conversations, with members' public profiles |
+| `POST /api/conversations/direct` | Open the direct conversation with `{ username }` (201 new, 200 existing) |
+| `GET /api/conversations/:id` | One of my conversations (404 for anyone else's) |
 | `/api/docs` | Swagger UI (not served in production) |
 
 Every route requires a signed-in user unless it is marked `@Public()`.
+
+## Live typing (`src/modules/live`)
+
+Socket.IO over WebSocket at path `/api/live`, signed in by the session cookie. Every person has
+their own line in a conversation; edits are sent in small batches as they are typed.
+
+| Client → server (with acknowledgement) | Answer |
+|---|---|
+| `join { conv }` | `{ ok, lines, phrases, here, phraseTtlMs }`: what is being typed now and recent phrases |
+| `leave { conv }` | `{ ok }` |
+| `type { conv, seq, ops, cursor }` | `{ ok, seq }`, or `{ error: 'out_of_sync', line }` to catch up |
+
+| Server → client | When |
+|---|---|
+| `typed { conv, author, seq, ops, cursor }` | Someone's line changed (`ops`: `{ at, insert }` / `{ at, delete }`, UTF-16 positions) |
+| `committed { conv, author, id, text, at, seq }` | A line was finished: its author stopped typing for `LIVE_COMMIT_IDLE_MS` (10 s) |
+| `presence { conv, user, here }` | Someone opened or left the conversation (unless they hide their online status) |
+
+Phrases are never stored: a committed phrase stays in Redis for `LIVE_PHRASE_TTL_MS` (30 s), for
+people who reconnect, and is then gone. Nothing typed reaches the database or the logs, and Redis
+runs without disk persistence.
 
 ## Security baseline
 
@@ -107,3 +131,16 @@ Profiles (`src/modules/users`):
 - Avatar URLs use a random id that changes with every upload; replaced files are deleted.
 - The storage bucket is private: files are only served through the API.
 - A unit test keeps invisible and bidi-control characters out of the source code (Trojan Source).
+
+Live typing:
+
+- Sockets are signed in on the handshake by the session cookie; the author of every edit is the
+  socket's user, never a field of the message.
+- WebSocket only (no long-polling), and the handshake's Origin must be the frontend
+  (cross-site WebSocket hijacking).
+- Signing out cuts the session's sockets at once; every socket's session is re-checked every
+  `LIVE_AUTH_RECHECK_MS` (expiry, password change, revocation from another device, account deletion).
+- Strict message parsing; bidi overrides, control characters and broken surrogates are refused.
+- 16 KB frames, 4000-character lines, per-socket rate limits, at most `LIVE_MAX_SOCKETS_PER_USER`
+  connections per user; sockets that keep misbehaving are disconnected.
+- Line writes and commits are atomic Lua scripts: safe with several tabs and several servers.

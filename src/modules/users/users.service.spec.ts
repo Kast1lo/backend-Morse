@@ -17,6 +17,8 @@ describe('UsersService', () => {
       findMany: jest.fn(),
       deleteMany: jest.fn(),
     },
+    conversation: { deleteMany: jest.fn() },
+    $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
   };
   const avatars = { discard: jest.fn() };
   const service = new UsersService(
@@ -86,6 +88,16 @@ describe('UsersService', () => {
       await service.delete('1');
       expect(avatars.discard).toHaveBeenCalledWith(row.avatarId);
       expect(order).toEqual(['row', 'file']);
+    });
+
+    it('deleting a user also deletes their direct conversations, in one transaction', async () => {
+      prisma.user.findUnique.mockResolvedValue({ avatarId: null });
+      prisma.user.deleteMany.mockResolvedValue({ count: 1 });
+      await service.delete('1');
+      expect(prisma.conversation.deleteMany).toHaveBeenCalledWith({
+        where: { kind: 'DIRECT', members: { some: { userId: '1' } } },
+      });
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     });
 
     it('deleting a user without an avatar touches no storage', async () => {
