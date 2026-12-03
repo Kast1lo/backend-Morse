@@ -20,7 +20,7 @@ describe('Health (e2e)', () => {
       .expect({ status: 'ok' });
   });
 
-  it('GET /api/health/ready → 200 with real Postgres and Redis', async () => {
+  it('GET /api/health/ready → 200 with real Postgres, Redis and storage', async () => {
     const res = await request(app.getHttpServer())
       .get('/api/health/ready')
       .expect(200);
@@ -28,6 +28,7 @@ describe('Health (e2e)', () => {
     expect(res.body.info).toEqual({
       database: { status: 'up' },
       redis: { status: 'up' },
+      storage: { status: 'up' },
     });
   });
 

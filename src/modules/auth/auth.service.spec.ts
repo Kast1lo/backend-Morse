@@ -1,15 +1,21 @@
 import {
+  ForbiddenException,
   HttpException,
   HttpStatus,
   UnauthorizedException,
 } from '@nestjs/common';
-import type { PasswordHasher, SignInService } from '@nestjs/authentication';
+import type {
+  PasswordHasher,
+  SessionService,
+  SignInService,
+} from '@nestjs/authentication';
 import type { UsersService } from '../users/users.service';
 import type { PublicUser } from '../users/user.types';
 import {
   AuthService,
   INVALID_CREDENTIALS,
   TOO_MANY_ATTEMPTS,
+  WRONG_CURRENT_PASSWORD,
 } from './auth.service';
 import type { LoginAttemptsService } from './login-attempts.service';
 
@@ -20,30 +26,55 @@ const user: PublicUser = {
   createdAt: new Date(),
 };
 
+const statusOf = (e: unknown) => (e as HttpException).getStatus();
+
 describe('AuthService', () => {
-  let users: jest.Mocked<Pick<UsersService, 'create' | 'findCredentials'>>;
+  let users: jest.Mocked<
+    Pick<
+      UsersService,
+      | 'create'
+      | 'findCredentials'
+      | 'getPasswordHash'
+      | 'setPasswordHash'
+      | 'delete'
+    >
+  >;
   let hasher: jest.Mocked<Pick<PasswordHasher, 'hash' | 'verify'>>;
-  let signIn: jest.Mocked<Pick<SignInService, 'signIn'>>;
+  let signIn: jest.Mocked<
+    Pick<SignInService, 'signIn' | 'rotateSession' | 'signOutEverywhere'>
+  >;
   let attempts: jest.Mocked<
     Pick<LoginAttemptsService, 'isLocked' | 'recordFailure' | 'reset'>
   >;
+  let sessions: jest.Mocked<Pick<SessionService, 'revokeAll'>>;
   let service: AuthService;
 
   beforeEach(() => {
-    users = { create: jest.fn(), findCredentials: jest.fn() };
+    users = {
+      create: jest.fn(),
+      findCredentials: jest.fn(),
+      getPasswordHash: jest.fn(),
+      setPasswordHash: jest.fn(),
+      delete: jest.fn(),
+    };
     hasher = { hash: jest.fn(), verify: jest.fn() };
-    signIn = { signIn: jest.fn() };
+    signIn = {
+      signIn: jest.fn(),
+      rotateSession: jest.fn(),
+      signOutEverywhere: jest.fn(),
+    };
     attempts = {
-      isLocked: jest.fn(),
+      isLocked: jest.fn().mockResolvedValue(false),
       recordFailure: jest.fn(),
       reset: jest.fn(),
     };
-    attempts.isLocked.mockResolvedValue(false);
+    sessions = { revokeAll: jest.fn() };
     service = new AuthService(
       users as unknown as UsersService,
       hasher as unknown as PasswordHasher,
       signIn as unknown as SignInService,
       attempts as unknown as LoginAttemptsService,
+      sessions as unknown as SessionService,
     );
   });
 
@@ -138,16 +169,71 @@ describe('AuthService', () => {
       it('locked account: 429 before any password check', async () => {
         attempts.isLocked.mockResolvedValue(true);
 
-        const error = await service.login(dto).catch((e: HttpException) => e);
-        expect(error).toBeInstanceOf(HttpException);
-        expect((error as HttpException).getStatus()).toBe(
-          HttpStatus.TOO_MANY_REQUESTS,
-        );
+        const error = await service.login(dto).catch((e: unknown) => e);
+        expect(statusOf(error)).toBe(HttpStatus.TOO_MANY_REQUESTS);
         expect((error as HttpException).message).toBe(TOO_MANY_ATTEMPTS);
         expect(users.findCredentials).not.toHaveBeenCalled();
         expect(hasher.verify).not.toHaveBeenCalled();
         expect(signIn.signIn).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe('changePassword', () => {
+    beforeEach(() => users.getPasswordHash.mockResolvedValue('$scrypt$old'));
+
+    it('stores the new hash, signs out other devices and rotates this session', async () => {
+      hasher.verify.mockResolvedValue(true);
+      hasher.hash.mockResolvedValue('$scrypt$new');
+
+      await service.changePassword(user, 'sid', 'old password', 'new password');
+
+      expect(hasher.verify).toHaveBeenCalledWith('old password', '$scrypt$old');
+      expect(users.setPasswordHash).toHaveBeenCalledWith('u1', '$scrypt$new');
+      expect(sessions.revokeAll).toHaveBeenCalledWith('u1', { except: 'sid' });
+      expect(signIn.rotateSession).toHaveBeenCalled();
+    });
+
+    describe('security', () => {
+      it('a wrong current password changes nothing and counts as a failure', async () => {
+        hasher.verify.mockResolvedValue(false);
+
+        await expect(
+          service.changePassword(user, 'sid', 'guess', 'new password'),
+        ).rejects.toThrow(new ForbiddenException(WRONG_CURRENT_PASSWORD));
+        expect(users.setPasswordHash).not.toHaveBeenCalled();
+        expect(sessions.revokeAll).not.toHaveBeenCalled();
+        expect(attempts.recordFailure).toHaveBeenCalledWith(user.email);
+      });
+
+      it('a locked account cannot change its password', async () => {
+        attempts.isLocked.mockResolvedValue(true);
+        const error = await service
+          .changePassword(user, 'sid', 'old password', 'new password')
+          .catch((e: unknown) => e);
+        expect(statusOf(error)).toBe(HttpStatus.TOO_MANY_REQUESTS);
+        expect(hasher.verify).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('deleteAccount', () => {
+    beforeEach(() => users.getPasswordHash.mockResolvedValue('$scrypt$hash'));
+
+    it('signs out everywhere, then deletes the user', async () => {
+      hasher.verify.mockResolvedValue(true);
+      await service.deleteAccount(user, 'password');
+      expect(signIn.signOutEverywhere).toHaveBeenCalledWith('u1');
+      expect(users.delete).toHaveBeenCalledWith('u1');
+    });
+
+    it('security: a wrong password deletes nothing', async () => {
+      hasher.verify.mockResolvedValue(false);
+      await expect(service.deleteAccount(user, 'guess')).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      expect(users.delete).not.toHaveBeenCalled();
+      expect(signIn.signOutEverywhere).not.toHaveBeenCalled();
     });
   });
 });

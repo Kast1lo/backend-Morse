@@ -9,6 +9,7 @@ import { Public } from '@nestjs/authentication';
 import type { Redis } from 'ioredis';
 import { PrismaService } from '../prisma/prisma.service';
 import { REDIS } from '../redis/redis.constants';
+import { StorageService } from '../storage/storage.service';
 
 /**
  * Liveness: the process is up. Readiness: its dependencies answer.
@@ -23,6 +24,7 @@ export class HealthController {
     private readonly indicator: HealthIndicatorService,
     private readonly prisma: PrismaService,
     @Inject(REDIS) private readonly redis: Redis,
+    private readonly storage: StorageService,
   ) {}
 
   @Get('live')
@@ -39,6 +41,7 @@ export class HealthController {
         this.probe('redis', async () => {
           await this.redis.ping();
         }),
+      () => this.probe('storage', () => this.storage.ping()),
     ]);
   }
 

@@ -1,5 +1,6 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
+import { StorageService } from '../src/core/storage/storage.service';
 import { createTestApp } from './utils/create-app';
 import { ProbeController } from './utils/probe.controller';
 
@@ -10,8 +11,19 @@ describe('Production mode (e2e)', () => {
 
   beforeAll(async () => {
     app = await createTestApp({
-      env: { NODE_ENV: 'production', CORS_ORIGINS: FRONTEND },
+      env: {
+        NODE_ENV: 'production',
+        CORS_ORIGINS: FRONTEND,
+        S3_ENDPOINT: 'https://storage.invalid',
+      },
       controllers: [ProbeController],
+      // Production requires https storage; there is none locally, and these tests are about HTTP.
+      overrides: [
+        {
+          provide: StorageService,
+          useValue: { ping: () => Promise.resolve() },
+        },
+      ],
     });
   });
 

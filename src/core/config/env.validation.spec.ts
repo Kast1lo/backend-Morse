@@ -6,6 +6,10 @@ const valid = {
   CORS_ORIGINS: 'http://localhost:4400',
   DATABASE_URL: 'postgresql://morse:secret-password@localhost:5432/morse',
   REDIS_URL: 'redis://:secret-password@localhost:6379',
+  S3_ENDPOINT: 'http://localhost:9000',
+  S3_BUCKET: 'morse',
+  S3_ACCESS_KEY: 'morse-key',
+  S3_SECRET_KEY: 'secret-password',
 };
 
 function errorOf(fn: () => unknown): Error {
@@ -120,8 +124,28 @@ describe('validateEnv', () => {
           ...valid,
           NODE_ENV: 'production',
           CORS_ORIGINS: 'https://morse.example',
+          S3_ENDPOINT: 'https://s3.example',
         }).CORS_ORIGINS,
       ).toEqual(['https://morse.example']);
+    });
+
+    it('requires https storage in production', () => {
+      expect(() =>
+        validateEnv({
+          ...valid,
+          NODE_ENV: 'production',
+          CORS_ORIGINS: 'https://morse.example',
+        }),
+      ).toThrow('production storage must use https');
+    });
+
+    it.each([
+      ['S3_BUCKET', 'Morse_Bucket'],
+      ['S3_BUCKET', 'ab'],
+      ['S3_SECRET_KEY', 'short'],
+      ['S3_ENDPOINT', 'ftp://s3.example'],
+    ])('rejects storage setting %s=%s', (key, value) => {
+      expect(() => validateEnv({ ...valid, [key]: value })).toThrow(key);
     });
 
     it('does not reveal secret values in the error message', () => {

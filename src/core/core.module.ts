@@ -11,11 +11,13 @@ import { buildLoggerParams } from './config/logger.config';
 import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
 import { RedisModule } from './redis/redis.module';
+import { StorageModule } from './storage/storage.module';
 import { notAuthRateLimited } from './throttle/auth-rate-limit.decorator';
+import { notUploadRateLimited } from './throttle/upload-rate-limit.decorator';
 
 /**
  * Infrastructure shared by every feature: configuration, logging, rate limiting,
- * database, Redis and health checks. Features live in src/modules.
+ * database, Redis, file storage and health checks. Features live in src/modules.
  */
 @Module({
   imports: [
@@ -49,11 +51,18 @@ import { notAuthRateLimited } from './throttle/auth-rate-limit.decorator';
             // One bucket per IP for all password routes, so guesses can't be spread across them.
             generateKey: (_context, tracker, name) => `${name}:${tracker}`,
           },
+          {
+            name: 'upload',
+            ttl: config.get('UPLOAD_THROTTLE_TTL_MS', { infer: true }),
+            limit: config.get('UPLOAD_THROTTLE_LIMIT', { infer: true }),
+            skipIf: notUploadRateLimited,
+          },
         ],
       }),
     }),
     PrismaModule,
     RedisModule,
+    StorageModule,
     HealthModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

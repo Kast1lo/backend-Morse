@@ -3,22 +3,26 @@ import { Test } from '@nestjs/testing';
 import { TerminusModule } from '@nestjs/terminus';
 import { PrismaService } from '../prisma/prisma.service';
 import { REDIS } from '../redis/redis.constants';
+import { StorageService } from '../storage/storage.service';
 import { HealthController } from './health.controller';
 
 describe('HealthController', () => {
   const prisma = { ping: jest.fn<Promise<void>, []>() };
   const redis = { ping: jest.fn<Promise<string>, []>() };
+  const storage = { ping: jest.fn<Promise<void>, []>() };
   let controller: HealthController;
 
   beforeEach(async () => {
     prisma.ping.mockResolvedValue(undefined);
     redis.ping.mockResolvedValue('PONG');
+    storage.ping.mockResolvedValue(undefined);
     const moduleRef = await Test.createTestingModule({
       imports: [TerminusModule.forRoot({ logger: false })],
       controllers: [HealthController],
       providers: [
         { provide: PrismaService, useValue: prisma },
         { provide: REDIS, useValue: redis },
+        { provide: StorageService, useValue: storage },
       ],
     }).compile();
     controller = moduleRef.get(HealthController);
@@ -30,6 +34,7 @@ describe('HealthController', () => {
     expect(controller.live()).toEqual({ status: 'ok' });
     expect(prisma.ping).not.toHaveBeenCalled();
     expect(redis.ping).not.toHaveBeenCalled();
+    expect(storage.ping).not.toHaveBeenCalled();
   });
 
   it('ready reports up when database and redis answer', async () => {
@@ -38,6 +43,7 @@ describe('HealthController', () => {
     expect(result.info).toEqual({
       database: { status: 'up' },
       redis: { status: 'up' },
+      storage: { status: 'up' },
     });
   });
 
@@ -50,6 +56,13 @@ describe('HealthController', () => {
 
   it('ready fails with 503 when redis is down', async () => {
     redis.ping.mockRejectedValue(new Error('down'));
+    await expect(controller.ready()).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+  });
+
+  it('ready fails with 503 when storage is down', async () => {
+    storage.ping.mockRejectedValue(new Error('down'));
     await expect(controller.ready()).rejects.toBeInstanceOf(
       ServiceUnavailableException,
     );

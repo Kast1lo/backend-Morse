@@ -46,7 +46,6 @@
     "@socket.io/redis-adapter": "^8.3.0",
     "@tus/s3-store": "^2.1.0",
     "@tus/server": "^2.4.7",
-    "argon2": "^0.45.2",
     "bullmq": "^6.7.12",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",

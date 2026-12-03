@@ -144,6 +144,52 @@ export class EnvironmentVariables {
   @IsInt()
   @Min(10)
   LOGIN_LOCK_SEC = 900;
+
+  // --- File storage (S3-compatible: RustFS locally, Selectel in production) ---
+
+  @IsUrl({
+    require_tld: false,
+    require_protocol: true,
+    protocols: ['http', 'https'],
+  })
+  S3_ENDPOINT: string;
+
+  @IsString()
+  S3_REGION = 'us-east-1';
+
+  /** Bucket names: 3-63 lowercase letters, digits, dots and hyphens. */
+  @Matches(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/, {
+    message: 'S3_BUCKET must be a valid bucket name',
+  })
+  S3_BUCKET: string;
+
+  @IsString()
+  @Matches(/^\S{3,}$/, { message: 'S3_ACCESS_KEY must be set' })
+  S3_ACCESS_KEY: string;
+
+  @IsString()
+  @Matches(/^\S{8,}$/, {
+    message: 'S3_SECRET_KEY must be at least 8 characters',
+  })
+  S3_SECRET_KEY: string;
+
+  /** Largest avatar upload accepted, in bytes. It is re-encoded to a small WebP anyway. */
+  @Transform(toInt)
+  @IsInt()
+  @Min(10_000)
+  @Max(20_000_000)
+  AVATAR_MAX_BYTES = 5_000_000;
+
+  /** File uploads allowed per IP per window (image decoding is CPU-heavy). */
+  @Transform(toInt)
+  @IsInt()
+  @Min(1)
+  UPLOAD_THROTTLE_LIMIT = 10;
+
+  @Transform(toInt)
+  @IsInt()
+  @Min(1000)
+  UPLOAD_THROTTLE_TTL_MS = 60_000;
 }
 
 export function validateEnv(
@@ -174,6 +220,18 @@ export function validateEnv(
         children: [],
       });
     }
+  }
+
+  if (
+    env.NODE_ENV === NodeEnv.Production &&
+    typeof env.S3_ENDPOINT === 'string' &&
+    !env.S3_ENDPOINT.startsWith('https://')
+  ) {
+    errors.push({
+      property: 'S3_ENDPOINT',
+      constraints: { https: 'production storage must use https' },
+      children: [],
+    });
   }
 
   if (env.SESSION_IDLE_TTL_DAYS > env.SESSION_ABSOLUTE_TTL_DAYS) {

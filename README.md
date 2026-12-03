@@ -12,7 +12,7 @@ NestJS API and real-time (WebSocket) server for Morse, a messenger where text is
 ```bash
 cp .env.example .env        # then replace every "change-me" with your own passwords
 npm install                 # also generates the Prisma client
-npm run infra:up            # starts PostgreSQL and Redis, waits until they are healthy
+npm run infra:up            # starts PostgreSQL, Redis and RustFS (S3 storage), waits until they are healthy
 npm run start:dev           # API on http://localhost:4200/api
 ```
 
@@ -27,9 +27,9 @@ src/
   main.ts          starts the server
   app.module.ts    root module: CoreModule + feature modules
   app.setup.ts     HTTP security setup (shared with e2e tests)
-  core/            infrastructure: config, database (Prisma), Redis, health checks
+  core/            infrastructure: config, database (Prisma), Redis, file storage (S3), health checks
   modules/         Morse features, one folder per feature (see modules/README.md)
-test/              e2e tests against the real app, Postgres and Redis
+test/              e2e tests against the real app, Postgres, Redis and RustFS
 prisma/            database schema and migrations
 ```
 
@@ -37,10 +37,10 @@ prisma/            database schema and migrations
 
 | Script | What it does |
 |---|---|
-| `npm run infra:up` / `infra:down` | Start / stop PostgreSQL and Redis (data is kept in Docker volumes) |
+| `npm run infra:up` / `infra:down` | Start / stop PostgreSQL, Redis and RustFS (data is kept in Docker volumes) |
 | `npm run start:dev` | API with reload on change |
 | `npm test` | Unit tests |
-| `npm run test:e2e` | End-to-end tests against the real Postgres and Redis (database `morse_test`) |
+| `npm run test:e2e` | End-to-end tests against the real Postgres, Redis and RustFS (database `morse_test`, bucket `morse-test`) |
 | `npm run test:all` | Both |
 | `npm run lint` | oxlint with type information |
 | `npm run prisma:migrate` | Create and apply a migration from `prisma/schema.prisma` |
@@ -58,6 +58,16 @@ prisma/            database schema and migrations
 | `GET /api/auth/me` | The signed-in user |
 | `GET /api/auth/sessions` | Signed-in devices (IP, browser, last activity) |
 | `DELETE /api/auth/sessions/:id` | Sign out one device |
+| `POST /api/auth/password` | Change password (current one required); other devices are signed out |
+| `POST /api/auth/delete-account` | Delete the account (password required) |
+| `GET /api/users/me` | Own profile, email and privacy settings |
+| `PATCH /api/users/me` | Change username, display name, bio |
+| `PUT /api/users/me/avatar` | Upload an avatar (multipart, field `avatar`; JPEG/PNG/WebP/GIF/AVIF) |
+| `DELETE /api/users/me/avatar` | Remove the avatar |
+| `GET /api/avatars/:id` | The avatar image (512x512 WebP, signed-in users) |
+| `PATCH /api/users/me/privacy` | Discoverable, online status, who can message |
+| `GET /api/users/search?q=` | Discoverable users by username prefix (3+ characters, 20 results) |
+| `GET /api/users/:username` | Public profile (404 if hidden or missing) |
 | `/api/docs` | Swagger UI (not served in production) |
 
 Every route requires a signed-in user unless it is marked `@Public()`.
@@ -73,7 +83,7 @@ Set up in `src/app.setup.ts`, shared by `main.ts` and the e2e tests:
 - Body size limit (`BODY_LIMIT`, 100 kB by default).
 - Global rate limiting; `TRUST_PROXY` controls whether `X-Forwarded-For` is believed (0 locally, 1 behind Dokploy).
 - Internal errors and dependency failures are never sent to the client; credentials and query strings are kept out of logs.
-- Postgres and Redis listen on 127.0.0.1 only and require passwords.
+- Postgres, Redis and RustFS listen on 127.0.0.1 only and require passwords.
 
 Authentication (`src/modules/auth`, built on `@nestjs/authentication`):
 
@@ -83,3 +93,17 @@ Authentication (`src/modules/auth`, built on `@nestjs/authentication`):
 - Brute force: a strict per-IP limit on password routes (`AUTH_THROTTLE_*`) and a per-account lock after `LOGIN_MAX_FAILURES` failures (`LOGIN_LOCK_SEC`), for registered and unknown emails alike.
 - Cross-site writes are refused (`enableCsrfProtection`), except from the frontend origins in `CORS_ORIGINS`.
 - The session store is checked against the package's own store contract suite (`test/session-store.e2e-spec.ts`).
+- Password change and account deletion re-check the password; failures count towards the same account lock.
+
+Profiles (`src/modules/users`):
+
+- Emails are never shown to other users; hidden profiles answer exactly like missing ones.
+- Reserved usernames (admin, support, morse...) and their look-alikes cannot be taken.
+- Display names and bios refuse control, invisible and bidi-override characters (spoofing).
+- Search escapes LIKE wildcards and needs at least 3 characters.
+- Avatars are re-encoded to 512x512 WebP: EXIF (GPS location) and anything hidden in the file is dropped.
+  SVG is refused, the format is detected from the contents, oversized and "bomb" images are refused
+  before decoding, uploads are size-capped and rate-limited per IP.
+- Avatar URLs use a random id that changes with every upload; replaced files are deleted.
+- The storage bucket is private: files are only served through the API.
+- A unit test keeps invisible and bidi-control characters out of the source code (Trojan Source).

@@ -11,6 +11,8 @@ export interface TestAppOptions {
   env?: Record<string, string>;
   controllers?: Type[];
   throttle?: { ttl: number; limit: number };
+  /** Providers replaced by test doubles, e.g. storage that is not available locally. */
+  overrides?: { provide: unknown; useValue: unknown }[];
 }
 
 /**
@@ -32,6 +34,9 @@ export async function createTestApp(
     builder = builder.overrideProvider(getOptionsToken()).useValue({
       throttlers: [options.throttle],
     } satisfies ThrottlerModuleOptions);
+  }
+  for (const { provide, useValue } of options.overrides ?? []) {
+    builder = builder.overrideProvider(provide).useValue(useValue);
   }
   const moduleRef = await builder.compile();
 

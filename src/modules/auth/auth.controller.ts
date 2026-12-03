@@ -23,6 +23,7 @@ import type { PublicUser } from '../users/user.types';
 import { AuthService } from './auth.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
+import { ChangePasswordDto, DeleteAccountDto } from './dto/account.dto';
 
 /** Session ids are SHA-256 digests in base64url (43 characters). */
 const SESSION_ID = /^[A-Za-z0-9_-]{43}$/;
@@ -105,5 +106,32 @@ export class AuthController {
     ) {
       throw new NotFoundException('Session not found');
     }
+  }
+
+  @AuthRateLimit()
+  @Post('password')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async changePassword(
+    @CurrentUser() user: PublicUser,
+    @CurrentSession() session: SessionRecord,
+    @Body() dto: ChangePasswordDto,
+  ): Promise<void> {
+    await this.auth.changePassword(
+      user,
+      session.id,
+      dto.currentPassword,
+      dto.newPassword,
+    );
+  }
+
+  /** POST rather than DELETE with a body: some proxies drop DELETE bodies. */
+  @AuthRateLimit()
+  @Post('delete-account')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async deleteAccount(
+    @CurrentUser() user: PublicUser,
+    @Body() dto: DeleteAccountDto,
+  ): Promise<void> {
+    await this.auth.deleteAccount(user, dto.password);
   }
 }

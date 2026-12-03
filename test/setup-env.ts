@@ -22,8 +22,11 @@ process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 const redisUrl = new URL(process.env.REDIS_URL!);
 redisUrl.pathname = '/1';
 process.env.REDIS_URL = redisUrl.toString();
+// Files go to a separate bucket, created on first run.
+process.env.S3_BUCKET = process.env.S3_TEST_BUCKET ?? 'morse-test';
 // Auth limits high enough for the suites; tests of the limits themselves lower them.
 process.env.AUTH_THROTTLE_LIMIT = '1000';
+process.env.UPLOAD_THROTTLE_LIMIT = '1000';
 process.env.NODE_ENV = 'test';
 process.env.LOG_LEVEL = 'silent';
 process.env.CORS_ORIGINS = 'http://localhost:4400';

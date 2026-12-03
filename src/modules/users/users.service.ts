@@ -1,9 +1,15 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../core/prisma/prisma.service';
-import type { PublicUser } from './user.types';
+import { AvatarService, avatarUrl } from './avatar/avatar.service';
+import type {
+  OwnProfile,
+  PrivacySettings,
+  PublicProfile,
+  PublicUser,
+} from './user.types';
 
-/** Columns that may leave this service: everything except passwordHash. */
+/** The signed-in user as the auth layer sees it. Never the password hash. */
 const PUBLIC_FIELDS = {
   id: true,
   email: true,
@@ -11,9 +17,39 @@ const PUBLIC_FIELDS = {
   createdAt: true,
 } as const;
 
+/** What other users may see. No email, no dates, no settings. */
+const PROFILE_FIELDS = {
+  id: true,
+  username: true,
+  displayName: true,
+  bio: true,
+  avatarId: true,
+} as const;
+
+/** What users see about themselves. */
+const OWN_FIELDS = {
+  ...PROFILE_FIELDS,
+  email: true,
+  createdAt: true,
+  discoverable: true,
+  showOnlineStatus: true,
+  whoCanMessage: true,
+} as const;
+
+const SEARCH_LIMIT = 20;
+
+export class UsernameTakenException extends ConflictException {
+  constructor() {
+    super('Username is already taken');
+  }
+}
+
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly avatars: AvatarService,
+  ) {}
 
   async create(input: {
     email: string;
@@ -30,11 +66,8 @@ export class UsersService {
         select: PUBLIC_FIELDS,
       });
     } catch (e) {
-      if (
-        e instanceof Prisma.PrismaClientKnownRequestError &&
-        e.code === 'P2002'
-      ) {
-        // Deliberately does not say which of the two is taken.
+      if (isUniqueViolation(e)) {
+        // Deliberately does not say which of the two is taken: emails are private.
         throw new ConflictException('Email or username is already taken');
       }
       throw e;
@@ -48,6 +81,7 @@ export class UsersService {
     });
   }
 
+  /** For sign-in only: the one place the password hash is read by email. */
   async findCredentials(
     email: string,
   ): Promise<{ user: PublicUser; passwordHash: string } | null> {
@@ -59,8 +93,166 @@ export class UsersService {
     const { passwordHash, ...user } = row;
     return { user, passwordHash };
   }
+
+  async getPasswordHash(id: string): Promise<string | null> {
+    const row = await this.prisma.user.findUnique({
+      where: { id },
+      select: { passwordHash: true },
+    });
+    return row?.passwordHash ?? null;
+  }
+
+  async setPasswordHash(id: string, passwordHash: string): Promise<void> {
+    await this.prisma.user.update({ where: { id }, data: { passwordHash } });
+  }
+
+  /** Deletes the user; their sessions go with them (foreign key cascade), then their avatar file. */
+  async delete(id: string): Promise<void> {
+    const row = await this.prisma.user.findUnique({
+      where: { id },
+      select: { avatarId: true },
+    });
+    await this.prisma.user.deleteMany({ where: { id } });
+    if (row?.avatarId) await this.avatars.discard(row.avatarId);
+  }
+
+  async getOwnProfile(id: string): Promise<OwnProfile | null> {
+    const row = await this.prisma.user.findUnique({
+      where: { id },
+      select: OWN_FIELDS,
+    });
+    return row && toOwnProfile(row);
+  }
+
+  async updateProfile(
+    id: string,
+    changes: {
+      username?: string;
+      displayName?: string | null;
+      bio?: string | null;
+    },
+  ): Promise<OwnProfile> {
+    try {
+      const row = await this.prisma.user.update({
+        where: { id },
+        data: {
+          ...(changes.username !== undefined && {
+            username: normalizeUsername(changes.username),
+          }),
+          ...(changes.displayName !== undefined && {
+            displayName: changes.displayName,
+          }),
+          ...(changes.bio !== undefined && { bio: changes.bio }),
+        },
+        select: OWN_FIELDS,
+      });
+      return toOwnProfile(row);
+    } catch (e) {
+      // Usernames are public anyway, so saying this one is taken leaks nothing.
+      if (isUniqueViolation(e)) throw new UsernameTakenException();
+      throw e;
+    }
+  }
+
+  async updatePrivacy(
+    id: string,
+    changes: Partial<PrivacySettings>,
+  ): Promise<OwnProfile> {
+    const row = await this.prisma.user.update({
+      where: { id },
+      data: {
+        ...(changes.discoverable !== undefined && {
+          discoverable: changes.discoverable,
+        }),
+        ...(changes.showOnlineStatus !== undefined && {
+          showOnlineStatus: changes.showOnlineStatus,
+        }),
+        ...(changes.whoCanMessage !== undefined && {
+          whoCanMessage: changes.whoCanMessage,
+        }),
+      },
+      select: OWN_FIELDS,
+    });
+    return toOwnProfile(row);
+  }
+
+  /**
+   * Someone's public profile. A user who opted out of discovery is not found by others,
+   * with the same answer as a username that does not exist. Users always find themselves.
+   */
+  async findProfileByUsername(
+    username: string,
+    viewerId: string,
+  ): Promise<PublicProfile | null> {
+    const row = await this.prisma.user.findFirst({
+      where: {
+        username: normalizeUsername(username),
+        OR: [{ discoverable: true }, { id: viewerId }],
+      },
+      select: PROFILE_FIELDS,
+    });
+    return row && toPublicProfile(row);
+  }
+
+  /** Discoverable users whose username starts with `prefix`, alphabetically, at most 20. */
+  async search(prefix: string): Promise<PublicProfile[]> {
+    const rows = await this.prisma.user.findMany({
+      where: {
+        discoverable: true,
+        // Prisma does not escape LIKE wildcards: without this, "a_b" would also match "axb".
+        username: { startsWith: escapeLike(normalizeUsername(prefix)) },
+      },
+      select: PROFILE_FIELDS,
+      orderBy: { username: 'asc' },
+      take: SEARCH_LIMIT,
+    });
+    return rows.map(toPublicProfile);
+  }
 }
 
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 export const normalizeUsername = (username: string) =>
   username.trim().toLowerCase();
+
+/** Escapes LIKE wildcards (`%`, `_`) and the escape character itself. */
+export const escapeLike = (text: string) =>
+  text.replace(/[\\%_]/g, (c) => `\\${c}`);
+
+const isUniqueViolation = (e: unknown) =>
+  e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
+
+interface ProfileRow {
+  id: string;
+  username: string;
+  displayName: string | null;
+  bio: string | null;
+  avatarId: string | null;
+}
+
+/** The stored avatar id never leaves the service: clients get a URL. */
+function toPublicProfile({ avatarId, ...profile }: ProfileRow): PublicProfile {
+  return { ...profile, avatarUrl: avatarUrl(avatarId) };
+}
+
+function toOwnProfile(
+  row: ProfileRow & {
+    email: string;
+    createdAt: Date;
+    discoverable: boolean;
+    showOnlineStatus: boolean;
+    whoCanMessage: 'EVERYONE' | 'NOBODY';
+  },
+): OwnProfile {
+  const {
+    discoverable,
+    showOnlineStatus,
+    whoCanMessage,
+    avatarId,
+    ...profile
+  } = row;
+  return {
+    ...profile,
+    avatarUrl: avatarUrl(avatarId),
+    privacy: { discoverable, showOnlineStatus, whoCanMessage },
+  };
+}

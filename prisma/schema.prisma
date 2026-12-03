@@ -22,19 +22,45 @@ model User {
   updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   sessions     Session[]
 
+  // --- Profile (public, unless hidden by the privacy settings below) ---
+  displayName String? @map("display_name") @db.VarChar(64)
+  bio         String? @db.VarChar(280)
+  /// Random id of the current avatar (stored as avatars/<id>.webp). Each upload gets a new id,
+  /// so avatar URLs can be cached forever and replaced ones stop working.
+  avatarId    String? @unique @map("avatar_id") @db.VarChar(32)
+
+  // --- Privacy ---
+  /// Found by username search and by direct profile lookup.
+  discoverable     Boolean       @default(true)
+  /// Others see when this user is online (used by live chat, stage B4).
+  showOnlineStatus Boolean       @default(true) @map("show_online_status")
+  /// Who may start a conversation with this user.
+  whoCanMessage    MessagePolicy @default(EVERYONE) @map("who_can_message")
+
+  /// Prefix search on username ("anto%"). The migration creates it with text_pattern_ops, which a
+  /// prefix LIKE needs; it is left out here because Prisma cannot read operator classes back and
+  /// would recreate the index in every migration.
+  @@index([username], map: "users_username_prefix_idx")
   @@map("users")
+}
+
+enum MessagePolicy {
+  EVERYONE
+  NOBODY
+
+  @@map("message_policy")
 }
 
 /// A signed-in browser. `id` is the SHA-256 of the cookie token: the token itself is never stored.
 model Session {
-  id           String    @id @db.VarChar(64)
-  userId       String    @map("user_id") @db.Uuid
-  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt    DateTime  @map("created_at") @db.Timestamptz(3)
-  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
-  lastActiveAt DateTime  @map("last_active_at") @db.Timestamptz(3)
+  id           String   @id @db.VarChar(64)
+  userId       String   @map("user_id") @db.Uuid
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @map("created_at") @db.Timestamptz(3)
+  expiresAt    DateTime @map("expires_at") @db.Timestamptz(3)
+  lastActiveAt DateTime @map("last_active_at") @db.Timestamptz(3)
   /// 'pending' | 'verified' once two-factor sign-in exists (stage B8).
-  mfa          String?   @db.VarChar(16)
+  mfa          String?  @db.VarChar(16)
   /// Device info shown in the session list: IP address and user agent.
   metadata     Json?
 

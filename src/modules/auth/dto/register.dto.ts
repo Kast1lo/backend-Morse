@@ -6,6 +6,7 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { IsNotReservedUsername, USERNAME_PATTERN } from '../../users/username';
 
 export const PASSWORD_MIN = 8;
 export const PASSWORD_MAX = 128;
@@ -21,9 +22,10 @@ export class RegisterDto {
     description: 'Latin letters, digits and _, 3 to 32 characters',
   })
   @IsString()
-  @Matches(/^[A-Za-z0-9_]{3,32}$/, {
+  @Matches(USERNAME_PATTERN, {
     message: 'username must be 3 to 32 characters: latin letters, digits and _',
   })
+  @IsNotReservedUsername()
   username: string;
 
   /** No composition rules (NIST 800-63B): length is what matters. The cap keeps hashing cheap. */

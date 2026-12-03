@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import type { PrismaService } from '../../core/prisma/prisma.service';
+import type { AvatarService } from './avatar/avatar.service';
 import {
   normalizeEmail,
   normalizeUsername,
@@ -8,8 +9,20 @@ import {
 } from './users.service';
 
 describe('UsersService', () => {
-  const prisma = { user: { create: jest.fn(), findUnique: jest.fn() } };
-  const service = new UsersService(prisma as unknown as PrismaService);
+  const prisma = {
+    user: {
+      create: jest.fn(),
+      findUnique: jest.fn(),
+      findFirst: jest.fn(),
+      findMany: jest.fn(),
+      deleteMany: jest.fn(),
+    },
+  };
+  const avatars = { discard: jest.fn() };
+  const service = new UsersService(
+    prisma as unknown as PrismaService,
+    avatars as unknown as AvatarService,
+  );
 
   beforeEach(() => jest.clearAllMocks());
 
@@ -29,6 +42,57 @@ describe('UsersService', () => {
       email: 'a@b.io',
       username: 'bob',
       passwordHash: 'h',
+    });
+  });
+
+  describe('avatars', () => {
+    const row = {
+      id: '1',
+      username: 'bob',
+      displayName: null,
+      bio: null,
+      avatarId: 'AbCdEfGhIjKlMnOpQrStUv',
+    };
+
+    it('profiles carry an avatar URL, never the stored id', async () => {
+      prisma.user.findFirst.mockResolvedValue(row);
+      const profile = await service.findProfileByUsername('bob', '2');
+      expect(profile).toEqual({
+        id: '1',
+        username: 'bob',
+        displayName: null,
+        bio: null,
+        avatarUrl: '/api/avatars/AbCdEfGhIjKlMnOpQrStUv',
+      });
+      expect(profile).not.toHaveProperty('avatarId');
+    });
+
+    it('no avatar means a null URL', async () => {
+      prisma.user.findMany.mockResolvedValue([{ ...row, avatarId: null }]);
+      const [profile] = await service.search('bob');
+      expect(profile.avatarUrl).toBeNull();
+    });
+
+    it('deleting a user also deletes their avatar file, after the row', async () => {
+      const order: string[] = [];
+      prisma.user.findUnique.mockResolvedValue({ avatarId: row.avatarId });
+      prisma.user.deleteMany.mockImplementation(async () => {
+        order.push('row');
+        return { count: 1 };
+      });
+      avatars.discard.mockImplementation(async () => {
+        order.push('file');
+      });
+      await service.delete('1');
+      expect(avatars.discard).toHaveBeenCalledWith(row.avatarId);
+      expect(order).toEqual(['row', 'file']);
+    });
+
+    it('deleting a user without an avatar touches no storage', async () => {
+      prisma.user.findUnique.mockResolvedValue({ avatarId: null });
+      prisma.user.deleteMany.mockResolvedValue({ count: 1 });
+      await service.delete('1');
+      expect(avatars.discard).not.toHaveBeenCalled();
     });
   });
 
