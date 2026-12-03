@@ -20,6 +20,19 @@ Postgres creates its users and databases only when its volume is first created. 
 `POSTGRES_PASSWORD` later, either change it inside the database or reset local data with
 `docker compose down -v`.
 
+## Structure
+
+```
+src/
+  main.ts          starts the server
+  app.module.ts    root module: CoreModule + feature modules
+  app.setup.ts     HTTP security setup (shared with e2e tests)
+  core/            infrastructure: config, database (Prisma), Redis, health checks
+  modules/         Morse features, one folder per feature (see modules/README.md)
+test/              e2e tests against the real app, Postgres and Redis
+prisma/            database schema and migrations
+```
+
 ## Scripts
 
 | Script | What it does |

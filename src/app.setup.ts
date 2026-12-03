@@ -4,7 +4,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
-import { NodeEnv, type EnvironmentVariables } from './config/env.validation';
+import { NodeEnv, type EnvironmentVariables } from './core/config/env.validation';
 
 export const API_PREFIX = 'api';
 

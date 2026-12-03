@@ -21,8 +21,8 @@ export async function createTestApp(
   options: TestAppOptions = {},
 ): Promise<NestExpressApplication> {
   Object.assign(process.env, options.env);
-  const { AppModule } = await import('../../src/app.module');
-  const { configureApp } = await import('../../src/app.setup');
+  const { AppModule } = await import('../../src/app.module.js');
+  const { configureApp } = await import('../../src/app.setup.js');
 
   let builder = Test.createTestingModule({
     imports: [AppModule],
