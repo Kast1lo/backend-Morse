@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { MulterModule } from '@nestjs/platform-express';
 import type { EnvironmentVariables } from '../../core/config/env.validation';
+import { MaterialsModule } from '../materials/materials.module';
 import { AvatarService } from './avatar/avatar.service';
 import { AvatarsController } from './avatar/avatars.controller';
 import { UsersController } from './users.controller';
@@ -9,6 +10,7 @@ import { UsersService } from './users.service';
 
 @Module({
   imports: [
+    MaterialsModule,
     // Uploads stay in memory (no temp files) and are cut off at the limit while streaming.
     MulterModule.registerAsync({
       inject: [ConfigService],

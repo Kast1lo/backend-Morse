@@ -1,6 +1,7 @@
 import { plainToInstance, Transform } from 'class-transformer';
 import {
   ArrayNotEmpty,
+  IsBoolean,
   IsEnum,
   IsIn,
   IsInt,
@@ -249,6 +250,39 @@ export class EnvironmentVariables {
   @Max(64 * 1024 * 1024)
   LIVE_MAX_BUFFERED_BYTES = 1_048_576;
 
+  // --- Materials ---
+
+  /** Storage per user on Free, in MB: every file they uploaded counts. */
+  @Transform(toInt)
+  @IsInt()
+  @Min(1)
+  @Max(10_000_000)
+  STORAGE_QUOTA_FREE_MB = 500;
+
+  /** Storage per user on Pro, in MB. */
+  @Transform(toInt)
+  @IsInt()
+  @Min(1)
+  @Max(10_000_000)
+  STORAGE_QUOTA_PRO_MB = 20_480;
+
+  /** An upload not finished within this many hours is dropped and its space given back. */
+  @Transform(toInt)
+  @IsInt()
+  @Min(1)
+  @Max(720)
+  UPLOAD_EXPIRE_HOURS = 24;
+
+  /**
+   * Tests only: lets link previews be fetched from 127.0.0.1 / ::1 (a local test server).
+   * Every other private address stays refused. Refused in production.
+   */
+  @Transform(
+    ({ value }: { value: unknown }) => value === true || value === 'true',
+  )
+  @IsBoolean()
+  LINK_PREVIEW_ALLOW_LOOPBACK = false;
+
   // --- Rooms ---
 
   /** Monthly price of a separately paid extra room, in roubles (docs/rooms-spec.md §4 B). */
@@ -297,6 +331,14 @@ export function validateEnv(
     errors.push({
       property: 'S3_ENDPOINT',
       constraints: { https: 'production storage must use https' },
+      children: [],
+    });
+  }
+
+  if (env.NODE_ENV === NodeEnv.Production && env.LINK_PREVIEW_ALLOW_LOOPBACK) {
+    errors.push({
+      property: 'LINK_PREVIEW_ALLOW_LOOPBACK',
+      constraints: { production: 'must be false in production' },
       children: [],
     });
   }

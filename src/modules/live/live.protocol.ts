@@ -19,6 +19,7 @@ import type {
  *   committed { conv, author, id, text, at, seq }  a line was finished (10 s without typing)
  *   presence  { conv, user, here }                  someone opened or left the conversation
  *   removed   { conv }                              you are no longer in it (left, removed, deleted)
+ *   material  { conv, id, change }                  the library changed: added | updated | removed
  *
  * Staying in sync (bad networks, reconnects, several servers):
  * - Every line has a seq that grows by exactly 1 with each accepted batch and with its commit.
@@ -40,6 +41,7 @@ export const LiveEvent = {
   Committed: 'committed',
   Presence: 'presence',
   Removed: 'removed',
+  Material: 'material',
 } as const;
 
 /** Most edits in one batch. The frontend sends a batch every ~40 ms, so a few are typical. */

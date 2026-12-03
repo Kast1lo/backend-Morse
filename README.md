@@ -79,6 +79,13 @@ prisma/            database schema and migrations
 | `DELETE /api/rooms/:id/members/:userId` · `PUT …/role` | Remove a member / make admin (owner) |
 | `POST · DELETE /api/rooms/:id/support`, `POST …/support-request` | Pro support of a room (§4 A) |
 | `POST · DELETE /api/rooms/:id/ownership-offer`, `POST …/accept` | Ownership transfer with confirmation |
+| `GET /api/conversations/:id/materials` | The conversation's library: files and links, newest first (`?before=<id>`, `?q=` search) |
+| `POST /api/conversations/:id/materials/links` | Share a link; its page is read once, server-side, for a preview |
+| `POST /api/materials/uploads`, `HEAD · PATCH · DELETE …/:id` | Resumable file upload ([tus](https://tus.io)) |
+| `GET · DELETE /api/materials/:id` | One material / delete it (author; in rooms also owner and admins) |
+| `GET /api/materials/:id/file` | Download (always an attachment; byte ranges supported) |
+| `GET /api/materials/:id/preview/thumb\|large` | WebP preview of an image or link page |
+| `GET /api/materials/storage` · `GET /api/materials/mine` | My usage and quota / all files I uploaded |
 | `/api/docs` | Swagger UI (not served in production) |
 
 Every route requires a signed-in user unless it is marked `@Public()`.
@@ -89,6 +96,28 @@ The business rules are in [docs/rooms-spec.md](docs/rooms-spec.md): Free rooms h
 rooms 11 (owner's primary room, a supporting Pro member, or a separately paid room), with 7 days
 of grace when Pro is lost and nobody ever removed automatically. The limit is computed by one
 pure function (`room-limit.ts`); joins and Pro changes run under a row lock on the room.
+
+## Materials (`src/modules/materials`)
+
+A conversation's library of files and links. Materials stay until deleted (by the author, or in a
+room by the owner and admins) or until the conversation goes. Phrases still are never stored.
+
+- **Uploads** use the tus protocol: a file goes in chunks straight to object storage (S3 multipart)
+  and an interrupted upload resumes where it stopped, on any server (upload locks are in Redis).
+  The size must be declared up front: it is reserved in the uploader's quota at once
+  (`STORAGE_QUOTA_FREE_MB` 500 / `STORAGE_QUOTA_PRO_MB` 20480, no other size limit). Unfinished
+  uploads are dropped after `UPLOAD_EXPIRE_HOURS`. When Pro ends nothing is deleted; new uploads
+  wait until there is room.
+- **Background jobs** (BullMQ, same Redis): images are recognised from their bytes and get WebP
+  previews (320 and 1600 px) re-encoded by us; link pages are fetched for title, description and
+  picture; deleted materials' objects are removed.
+- **Downloads** are always `application/octet-stream` attachments with a sandbox CSP and
+  `nosniff`, so an uploaded HTML or SVG file can never run in the app's origin.
+- **Link previews** are fetched under SSRF rules: http(s) on standard ports only, every resolved
+  address must be public (no loopback, private networks, cloud metadata, mapped/NAT64 IPv6),
+  checked again on each redirect, 5 s and 1 MB at most (also after decompression), no cookies.
+  The page's picture is downloaded and re-encoded by us, so viewers never contact that site.
+- Library changes are pushed on the live socket: `material { conv, id, change }`.
 
 ## Live typing (`src/modules/live`)
 
@@ -107,6 +136,7 @@ their own line in a conversation; edits are sent in small batches as they are ty
 | `committed { conv, author, id, text, at, seq }` | A line was finished: its author stopped typing for `LIVE_COMMIT_IDLE_MS` (10 s) |
 | `presence { conv, user, here }` | Someone opened or left the conversation (unless they hide their online status) |
 | `removed { conv }` | You are no longer in it: you left, were removed, or the room was deleted |
+| `material { conv, id, change }` | The library changed: `added`, `updated` (preview ready) or `removed` |
 
 ### Staying in sync
 

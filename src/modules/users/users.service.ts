@@ -1,6 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import { PrismaService } from '../../core/prisma/prisma.service';
+import { MaterialsService } from '../materials/materials.service';
 import { AvatarService, avatarUrl } from './avatar/avatar.service';
 import { GRACE_MS } from '../rooms/room-limit';
 import type {
@@ -10,6 +11,9 @@ import type {
   PublicUser,
 } from './interfaces/user.interface';
 import type { ProfileRow } from './interfaces/user.interface';
+import { PROFILE_FIELDS, toPublicProfile } from './public-profile';
+
+export { PROFILE_FIELDS, toPublicProfile } from './public-profile';
 
 /** The signed-in user as the auth layer sees it. Never the password hash. */
 const PUBLIC_FIELDS = {
@@ -20,14 +24,6 @@ const PUBLIC_FIELDS = {
 } as const;
 
 /** What other users may see. No email, no dates, no settings. */
-export const PROFILE_FIELDS = {
-  id: true,
-  username: true,
-  displayName: true,
-  bio: true,
-  avatarId: true,
-} as const;
-
 /** What users see about themselves. */
 const OWN_FIELDS = {
   ...PROFILE_FIELDS,
@@ -51,6 +47,7 @@ export class UsersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly avatars: AvatarService,
+    private readonly materials: MaterialsService,
   ) {}
 
   async create(input: {
@@ -118,19 +115,23 @@ export class UsersService {
       select: { avatarId: true },
     });
     const now = new Date();
-    await this.prisma.$transaction([
+    const materials = await this.prisma.$transaction(async (tx) => {
+      // Their files everywhere, and everything in their direct conversations, go with them.
+      const ids = await this.materials.releaseForUser(tx, id);
       // A direct conversation means nothing without both people in it.
-      this.prisma.conversation.deleteMany({
+      await tx.conversation.deleteMany({
         where: { kind: 'DIRECT', members: { some: { userId: id } } },
-      }),
+      });
       // Rooms they supported lose that support: 7 days of grace (docs/rooms-spec.md §6).
-      this.prisma.conversation.updateMany({
+      await tx.conversation.updateMany({
         where: { supporterId: id, supporter: { proUntil: { gt: now } } },
         data: { graceUntil: new Date(now.getTime() + GRACE_MS) },
-      }),
+      });
       // Fails on rooms they still own (foreign key RESTRICT): see ownsRooms().
-      this.prisma.user.deleteMany({ where: { id } }),
-    ]);
+      await tx.user.deleteMany({ where: { id } });
+      return ids;
+    });
+    await this.materials.scheduleDelete(materials);
     if (row?.avatarId) await this.avatars.discard(row.avatarId);
   }
 
@@ -247,13 +248,6 @@ const isUniqueViolation = (e: unknown) =>
   e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
 /** The stored avatar id never leaves the service: clients get a URL. */
-export function toPublicProfile({
-  avatarId,
-  ...profile
-}: ProfileRow): PublicProfile {
-  return { ...profile, avatarUrl: avatarUrl(avatarId) };
-}
-
 function toOwnProfile(
   row: ProfileRow & {
     email: string;

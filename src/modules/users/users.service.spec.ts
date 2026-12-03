@@ -1,6 +1,7 @@
 import { ConflictException } from '@nestjs/common';
 import { Prisma } from '../../generated/prisma/client';
 import type { PrismaService } from '../../core/prisma/prisma.service';
+import type { MaterialsService } from '../materials/materials.service';
 import type { AvatarService } from './avatar/avatar.service';
 import {
   normalizeEmail,
@@ -18,12 +19,21 @@ describe('UsersService', () => {
       deleteMany: jest.fn(),
     },
     conversation: { deleteMany: jest.fn(), updateMany: jest.fn() },
-    $transaction: jest.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+    // Interactive transactions get the same mock as their client.
+    $transaction: jest.fn(),
   };
+  prisma.$transaction.mockImplementation(
+    (fn: (tx: unknown) => Promise<unknown>): Promise<unknown> => fn(prisma),
+  );
   const avatars = { discard: jest.fn() };
+  const materials = {
+    releaseForUser: jest.fn().mockResolvedValue(['m1']),
+    scheduleDelete: jest.fn(),
+  };
   const service = new UsersService(
     prisma as unknown as PrismaService,
     avatars as unknown as AvatarService,
+    materials as unknown as MaterialsService,
   );
 
   beforeEach(() => jest.clearAllMocks());
@@ -98,6 +108,14 @@ describe('UsersService', () => {
         where: { kind: 'DIRECT', members: { some: { userId: '1' } } },
       });
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    });
+
+    it('deleting a user releases materials in the transaction, then removes their files', async () => {
+      prisma.user.findUnique.mockResolvedValue({ avatarId: null });
+      prisma.user.deleteMany.mockResolvedValue({ count: 1 });
+      await service.delete('1');
+      expect(materials.releaseForUser).toHaveBeenCalledWith(prisma, '1');
+      expect(materials.scheduleDelete).toHaveBeenCalledWith(['m1']);
     });
 
     it('deleting a user without an avatar touches no storage', async () => {

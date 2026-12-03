@@ -10,6 +10,7 @@ import {
 import { buildLoggerParams } from './config/logger.config';
 import { HealthModule } from './health/health.module';
 import { PrismaModule } from './prisma/prisma.module';
+import { QueueModule } from './queue/queue.module';
 import { RedisModule } from './redis/redis.module';
 import { StorageModule } from './storage/storage.module';
 import { notAuthRateLimited } from './throttle/auth-rate-limit.decorator';
@@ -17,7 +18,7 @@ import { notUploadRateLimited } from './throttle/upload-rate-limit.decorator';
 
 /**
  * Infrastructure shared by every feature: configuration, logging, rate limiting,
- * database, Redis, file storage and health checks. Features live in src/modules.
+ * database, Redis, background jobs, file storage and health checks. Features live in src/modules.
  */
 @Module({
   imports: [
@@ -64,6 +65,7 @@ import { notUploadRateLimited } from './throttle/upload-rate-limit.decorator';
     }),
     PrismaModule,
     RedisModule,
+    QueueModule,
     StorageModule,
     HealthModule,
   ],

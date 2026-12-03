@@ -148,6 +148,31 @@ describe('validateEnv', () => {
       ).toThrow('production storage must use https');
     });
 
+    it('link previews may reach loopback in tests, never in production', () => {
+      expect(
+        validateEnv({ ...valid, LINK_PREVIEW_ALLOW_LOOPBACK: 'true' })
+          .LINK_PREVIEW_ALLOW_LOOPBACK,
+      ).toBe(true);
+      expect(validateEnv(valid).LINK_PREVIEW_ALLOW_LOOPBACK).toBe(false);
+      expect(() =>
+        validateEnv({
+          ...valid,
+          NODE_ENV: 'production',
+          CORS_ORIGINS: 'https://morse.example',
+          S3_ENDPOINT: 'https://s3.example',
+          LINK_PREVIEW_ALLOW_LOOPBACK: 'true',
+        }),
+      ).toThrow('LINK_PREVIEW_ALLOW_LOOPBACK');
+    });
+
+    it.each([
+      ['STORAGE_QUOTA_FREE_MB', '0'],
+      ['STORAGE_QUOTA_PRO_MB', 'lots'],
+      ['UPLOAD_EXPIRE_HOURS', '0'],
+    ])('rejects materials setting %s=%s', (key, value) => {
+      expect(() => validateEnv({ ...valid, [key]: value })).toThrow(key);
+    });
+
     it.each([
       ['S3_BUCKET', 'Morse_Bucket'],
       ['S3_BUCKET', 'ab'],

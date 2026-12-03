@@ -35,6 +35,11 @@ model User {
   roomInvites   RoomInvite[]   @relation("Invitee")
   sentInvites   RoomInvite[]   @relation("Inviter")
 
+  // --- Materials ---
+  /// Bytes of files this user uploaded (reserved when an upload starts), counted against the quota.
+  storageUsed BigInt     @default(0) @map("storage_used")
+  materials   Material[]
+
   // --- Profile (public, unless hidden by the privacy settings below) ---
   displayName String? @map("display_name") @db.VarChar(64)
   bio         String? @db.VarChar(280)
@@ -116,6 +121,7 @@ model Conversation {
   pendingOwnerId   String?      @map("pending_owner_id") @db.Uuid
   pendingOwner     User?        @relation("PendingOwner", fields: [pendingOwnerId], references: [id], onDelete: SetNull)
   invites          RoomInvite[]
+  materials        Material[]
 
   @@index([ownerId])
   @@map("conversations")
@@ -163,4 +169,59 @@ model RoomInvite {
   @@unique([roomId, inviteeId])
   @@index([inviteeId])
   @@map("room_invites")
+}
+
+/// A file or a link in a conversation's library. Kept until deleted (by its author, or in a room
+/// by the owner or an admin) or until the conversation is deleted.
+/// Files: the bytes are in object storage under the material id (uploaded with tus); previews of
+/// images under previews/<id>/. Links: the page is fetched once, server-side, for a preview.
+model Material {
+  id             String         @id @db.Uuid
+  conversationId String         @map("conversation_id") @db.Uuid
+  conversation   Conversation   @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  authorId       String         @map("author_id") @db.Uuid
+  author         User           @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  kind           MaterialKind
+  status         MaterialStatus
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  // --- Files ---
+  /// As given by the uploader, cleaned: no path, no control or bidi characters.
+  fileName String? @map("file_name") @db.VarChar(255)
+  size     BigInt?
+  /// Detected from the bytes, never from the client: only these get previews.
+  isImage  Boolean @default(false) @map("is_image")
+  width    Int?
+  height   Int?
+
+  // --- Links ---
+  url         String? @db.VarChar(2048)
+  title       String? @db.VarChar(300)
+  description String? @db.VarChar(1000)
+  siteName    String? @map("site_name") @db.VarChar(100)
+
+  /// Preview images (WebP) exist in storage: a thumbnail and a larger one.
+  hasPreview Boolean @default(false) @map("has_preview")
+
+  @@index([conversationId, createdAt])
+  @@index([authorId])
+  @@index([status, createdAt])
+  @@map("materials")
+}
+
+enum MaterialKind {
+  FILE
+  LINK
+
+  @@map("material_kind")
+}
+
+enum MaterialStatus {
+  /// File: bytes still arriving. Link: never.
+  UPLOADING
+  /// File checked and previewed, or link page fetched, in the background.
+  PROCESSING
+  READY
+
+  @@map("material_status")
 }

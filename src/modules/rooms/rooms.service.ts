@@ -10,6 +10,7 @@ import type { EnvironmentVariables } from '../../core/config/env.validation';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { ConversationEvents } from '../conversations/conversation-events';
 import { directKey } from '../conversations/conversations.service';
+import { MaterialsService } from '../materials/materials.service';
 import {
   normalizeUsername,
   PROFILE_FIELDS,
@@ -67,6 +68,7 @@ export class RoomsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly events: ConversationEvents,
+    private readonly materials: MaterialsService,
     config: ConfigService<EnvironmentVariables, true>,
   ) {
     this.priceRub = config.get('ROOM_EXTRA_PRICE_RUB', { infer: true });
@@ -129,13 +131,17 @@ export class RoomsService {
 
   /** Owner only (§9). Ends the room's payment and support; a freed primary slot moves on (§3). */
   async delete(me: string, id: string): Promise<void> {
-    await this.prisma.$transaction(async (tx) => {
+    const materials = await this.prisma.$transaction(async (tx) => {
       await this.lock(tx, id);
       await this.requireRole(tx, me, id, ['OWNER']);
+      // The library goes with the room: space back to the uploaders, files removed after.
+      const ids = await this.materials.releaseConversation(tx, id);
       await tx.conversation.delete({ where: { id } });
       await this.assignPrimaryIfFree(tx, me);
+      return ids;
     });
     this.events.closed$.next({ conv: id });
+    await this.materials.scheduleDelete(materials);
   }
 
   // --- Invitations (§1, §12: limit checked on invite and on joining) ---

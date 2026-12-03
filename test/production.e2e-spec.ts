@@ -21,7 +21,20 @@ describe('Production mode (e2e)', () => {
       overrides: [
         {
           provide: StorageService,
-          useValue: { ping: () => Promise.resolve() },
+          useValue: {
+            ping: () => Promise.resolve(),
+            // Read by the upload service at startup; nothing is sent there.
+            s3Config: {
+              bucket: 'morse-prod-test',
+              region: 'us-east-1',
+              endpoint: 'https://s3.example',
+              credentials: {
+                accessKeyId: 'test',
+                secretAccessKey: 'test-secret',
+              },
+              forcePathStyle: true,
+            },
+          },
         },
       ],
     });

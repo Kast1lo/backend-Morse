@@ -341,6 +341,12 @@ export class LiveGateway
       this.conversationEvents.closed$.subscribe(({ conv }) => {
         this.evictEverywhere(conv, roomOf(conv));
       }),
+      // Library changes: open libraries refresh (through Redis, on every server).
+      this.conversationEvents.material$.subscribe(({ conv, id, change }) => {
+        this.server
+          .to(roomOf(conv))
+          .emit(LiveEvent.Material, { conv, id, change });
+      }),
     );
     // The same, asked by another server (the change happened there).
     (this.server as unknown as ServerSideEvents).on(
