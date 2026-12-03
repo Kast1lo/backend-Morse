@@ -1,0 +1,11 @@
+// Morse database schema. Models are added stage by stage (users and sessions come in stage 2).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
